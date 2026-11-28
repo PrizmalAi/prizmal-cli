@@ -797,8 +797,9 @@ func TestEnterDeviceModeExpiredSignInPastedKeyOutranksTheEnvKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("enterDeviceMode: %v", err)
 	}
-	if len(seen.options) == 0 || seen.options[1].Value != "key" {
-		t.Fatalf("picker rows = %+v, want the paste row offered", seen.options)
+	first := firstRunSignInOptions()
+	if len(seen.options) != len(first)+1 || !reflect.DeepEqual(seen.options[:len(first)], first) {
+		t.Fatalf("picker rows = %+v, want the first-run rows, paste included, plus the key already set", seen.options)
 	}
 	if got := envconfig.APIKey(); got != "sk-new" {
 		t.Fatalf("APIKey() = %q, want the pasted key", got)
