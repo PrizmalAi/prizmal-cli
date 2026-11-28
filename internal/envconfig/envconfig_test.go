@@ -10,20 +10,24 @@ func resetKeys(t *testing.T) {
 	t.Helper()
 	t.Setenv(KeyEnvVar, "")
 	SetAPIKey("")
+	SetPastedAPIKey("")
 	SetConfigAPIKey("")
 	t.Cleanup(func() {
 		SetAPIKey("")
+		SetPastedAPIKey("")
 		SetConfigAPIKey("")
 	})
 }
 
 // The key resolves in the order the URL does: --api-key, then
 // $PRIZMAL_SWITCH_KEY, then the config file, and APIKeySource names the
-// source that won.
+// source that won. A key pasted at the sign-in picker sits between --api-key
+// and $PRIZMAL_SWITCH_KEY: the operator typed it for this launch.
 func TestAPIKeyPrecedence(t *testing.T) {
 	cases := []struct {
 		name              string
 		flag, env, config string
+		pasted            string
 		wantKey           string
 		wantSource        KeySource
 	}{
@@ -33,12 +37,15 @@ func TestAPIKeyPrecedence(t *testing.T) {
 		{name: "env outranks config", env: "sk-env", config: "sk-config", wantKey: "sk-env", wantSource: KeySourceEnv},
 		{name: "flag outranks env and config", flag: "sk-flag", env: "sk-env", config: "sk-config", wantKey: "sk-flag", wantSource: KeySourceFlag},
 		{name: "env equal to config still names env", env: "sk-same", config: "sk-same", wantKey: "sk-same", wantSource: KeySourceEnv},
+		{name: "pasted outranks env and config", pasted: "sk-pasted", env: "sk-env", config: "sk-config", wantKey: "sk-pasted", wantSource: KeySourcePasted},
+		{name: "flag outranks pasted", flag: "sk-flag", pasted: "sk-pasted", env: "sk-env", wantKey: "sk-flag", wantSource: KeySourceFlag},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			resetKeys(t)
 			t.Setenv(KeyEnvVar, tc.env)
 			SetAPIKey(tc.flag)
+			SetPastedAPIKey(tc.pasted)
 			SetConfigAPIKey(tc.config)
 			if got := APIKey(); got != tc.wantKey {
 				t.Errorf("APIKey() returned the wrong key for %s", tc.name)

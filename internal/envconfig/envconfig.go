@@ -29,6 +29,7 @@ var (
 	override    string
 	configURL   string
 	keyOverride string
+	pastedKey   string
 	configKey   string
 	deviceToken string
 	deviceMode  bool
@@ -44,6 +45,9 @@ type KeySource string
 const (
 	// KeySourceFlag means --api-key set the key.
 	KeySourceFlag KeySource = "--api-key"
+	// KeySourcePasted means the operator pasted the key at the sign-in picker
+	// an expired device sign-in shows, for this launch.
+	KeySourcePasted KeySource = "the key you pasted"
 	// KeySourceEnv means $PRIZMAL_SWITCH_KEY set the key.
 	KeySourceEnv KeySource = "$" + KeyEnvVar
 	// KeySourceConfig means the config file's api_key set the key.
@@ -159,6 +163,15 @@ func SetAPIKey(k string) {
 	keyOverride = strings.TrimSpace(k)
 }
 
+// SetPastedAPIKey records a key the operator pasted at the sign-in picker. It
+// sits below the --api-key flag and above $PRIZMAL_SWITCH_KEY: the operator
+// typed it for this launch, while the variable may hold a key set long ago.
+func SetPastedAPIKey(k string) {
+	mu.Lock()
+	defer mu.Unlock()
+	pastedKey = strings.TrimSpace(k)
+}
+
 // SetConfigAPIKey records the resolved api_key from the config file. It sits
 // below the --api-key flag and $PRIZMAL_SWITCH_KEY in precedence, the same
 // place the config file's base_url sits for the URL.
@@ -169,8 +182,8 @@ func SetConfigAPIKey(k string) {
 }
 
 // APIKey returns the configured provider API key. A loopback relay placeholder
-// outranks every other source; otherwise device mode, the flag override,
-// $PRIZMAL_SWITCH_KEY, and the config file follow in that order.
+// outranks every other source; otherwise device mode, the flag override, a
+// pasted key, $PRIZMAL_SWITCH_KEY, and the config file follow in that order.
 func APIKey() string {
 	k, _ := resolveAPIKey()
 	return k
@@ -184,7 +197,7 @@ func APIKeySource() KeySource {
 
 func resolveAPIKey() (string, KeySource) {
 	mu.RLock()
-	flag, cfg, devTok, dev := keyOverride, configKey, deviceToken, deviceMode
+	flag, pasted, cfg, devTok, dev := keyOverride, pastedKey, configKey, deviceToken, deviceMode
 	relay, relayActive := relayKey, relayURL != ""
 	mu.RUnlock()
 	if relayActive {
@@ -202,6 +215,9 @@ func resolveAPIKey() (string, KeySource) {
 	}
 	if flag != "" {
 		return flag, KeySourceFlag
+	}
+	if pasted != "" {
+		return pasted, KeySourcePasted
 	}
 	if v := EnvAPIKey(); v != "" {
 		return v, KeySourceEnv
