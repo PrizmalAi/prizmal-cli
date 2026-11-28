@@ -283,11 +283,13 @@ func TestAuthTokenUsesConfigBaseURL(t *testing.T) {
 func resetDeviceModeState(t *testing.T) {
 	t.Helper()
 	envconfig.SetAPIKey("")
+	envconfig.SetPastedAPIKey("")
 	envconfig.SetConfigAPIKey("")
 	envconfig.SetDeviceMode(false)
 	envconfig.SetDeviceToken("")
 	t.Cleanup(func() {
 		envconfig.SetAPIKey("")
+		envconfig.SetPastedAPIKey("")
 		envconfig.SetConfigAPIKey("")
 		envconfig.SetDeviceMode(false)
 		envconfig.SetDeviceToken("")
@@ -774,5 +776,37 @@ func TestEnterDeviceModeOtherRefusalsNeverPrompt(t *testing.T) {
 	err := enterDeviceModeWith(true, noPicker(t), scriptedReader(""), noBrowser(t))
 	if err == nil || !strings.Contains(err.Error(), "revoked") {
 		t.Fatalf("enterDeviceMode: %v, want the revoked-device error", err)
+	}
+}
+
+// A key pasted while $PRIZMAL_SWITCH_KEY holds another one carries this
+// launch, and the launch names it as the pasted key, never as the variable or
+// --api-key. The variable still outranks the config file on later launches,
+// so one line says it still holds the previous key.
+func TestEnterDeviceModeExpiredSignInPastedKeyOutranksTheEnvKey(t *testing.T) {
+	home := useTempHome(t)
+	resetDeviceModeState(t)
+	writeDeviceKey(t, home)
+	t.Setenv(envconfig.KeyEnvVar, "sk-old")
+	useExpiredSwitch(t)
+	pick, seen := pickerReturns("key")
+
+	stderr, err := captureStderr(t, func() error {
+		return enterDeviceModeWith(true, pick, scriptedReader("sk-new\n"), noBrowser(t))
+	})
+	if err != nil {
+		t.Fatalf("enterDeviceMode: %v", err)
+	}
+	if len(seen.options) == 0 || seen.options[1].Value != "key" {
+		t.Fatalf("picker rows = %+v, want the paste row offered", seen.options)
+	}
+	if got := envconfig.APIKey(); got != "sk-new" {
+		t.Fatalf("APIKey() = %q, want the pasted key", got)
+	}
+	if got := envconfig.APIKeySource(); got != envconfig.KeySourcePasted {
+		t.Errorf("APIKeySource() = %q, want %q", got, envconfig.KeySourcePasted)
+	}
+	if !strings.Contains(stderr, "$"+envconfig.KeyEnvVar+" still holds the previous key") {
+		t.Errorf("stderr = %q, want a line saying $%s still holds the previous key", stderr, envconfig.KeyEnvVar)
 	}
 }

@@ -257,7 +257,13 @@ func signInAfterExpiry(pick menuPicker, read keyReader, browserSignIn func() err
 		if err != nil {
 			return false, err
 		}
-		envconfig.SetConfigAPIKey(resolved)
+		// The pasted key carries this launch over $PRIZMAL_SWITCH_KEY, and the
+		// launch names it as pasted. The variable still outranks the config
+		// file on later launches, so say that it holds the previous key.
+		envconfig.SetPastedAPIKey(resolved)
+		if envconfig.EnvAPIKey() != "" {
+			fmt.Fprintf(os.Stderr, "$%s still holds the previous key, and later launches use it over the key saved now. Unset it to use the saved key.\n", envconfig.KeyEnvVar)
+		}
 		return false, nil
 	case currentKeyOption:
 		return false, nil
