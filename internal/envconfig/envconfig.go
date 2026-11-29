@@ -274,12 +274,16 @@ func baseURL(useRelay bool) string {
 	return DefaultURL
 }
 
-// Host returns the provider base URL as a *url.URL. It never returns an
-// error; an unparseable value falls back to DefaultURL.
+// Host returns the provider base URL as a *url.URL. CheckBaseURL refuses a
+// value that is not a URL before anything but a test reaches this, so a
+// malformed one is returned as the operator spelled it and fails to dial. It
+// is never replaced with DefaultURL: that fallback sent a request to the
+// production Switch under a URL the operator had named for another host.
 func Host() *url.URL {
-	u, err := url.Parse(BaseURL())
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		u, _ = url.Parse(DefaultURL)
+	raw := BaseURL()
+	u, err := parseBase(raw)
+	if err != nil {
+		return &url.URL{Opaque: strings.TrimSpace(raw)}
 	}
 	return u
 }
@@ -287,13 +291,7 @@ func Host() *url.URL {
 // ConnectableHost returns the base URL rewritten so loopback addresses use
 // "localhost".
 func ConnectableHost() *url.URL {
-	u := Host()
-	if u.Hostname() == "127.0.0.1" || u.Hostname() == "0.0.0.0" {
-		clone := *u
-		clone.Host = "localhost" + ":" + u.Port()
-		return &clone
-	}
-	return u
+	return loopbackToLocalhost(Host())
 }
 
 // ContextLength returns $HARNESS_CONTEXT_LENGTH (or 0 when unset).

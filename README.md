@@ -112,7 +112,7 @@ The key is stored as **plain text by default**. This matches how the downstream 
 
 ### Precedence
 
-The API key resolves in this order: `--api-key` flag, then `$PRIZMAL_SWITCH_KEY`, then the config file's `api_key` (resolved per its form). The URL follows the same order: `--url`, then `$PRIZMAL_SWITCH_URL`, then the config file's `base_url`. An exported variable is the more specific choice, so it takes precedence over the file. When the flag or the variable supplies the key, `prizmal` doesn't resolve the file's `api_key`, and a `command` form doesn't run. A launch announces the source it used on stderr:
+The API key resolves in this order: `--api-key` flag, then `$PRIZMAL_SWITCH_KEY`, then the config file's `api_key` (resolved per its form). The URL follows the same order: `--url`, then `$PRIZMAL_SWITCH_URL`, then the config file's `base_url`. An exported variable is the more specific choice, so it takes precedence over the file. A URL in any of the three must carry an `http://` or `https://` scheme and a host; `prizmal` refuses a malformed one and names the source and the value, because falling back to the default Switch would send your key to a host you did not name. When the flag or the variable supplies the key, `prizmal` doesn't resolve the file's `api_key`, and a `command` form doesn't run. A launch announces the source it used on stderr:
 
 ```
 using api key from: --api-key

@@ -311,7 +311,7 @@ func loadCachedToken() *device.CachedToken {
 func cmdLogin(cmd *cobra.Command, _ []string) error {
 	flagURL, _ := cmd.Flags().GetString("url")
 	flagKey, _ := cmd.Flags().GetString("api-key")
-	if err := applyURLPrecedence(flagURL, flagKey); err != nil {
+	if err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url")); err != nil {
 		return err
 	}
 
@@ -377,7 +377,7 @@ func cmdLogin(cmd *cobra.Command, _ []string) error {
 func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 	flagURL, _ := cmd.Flags().GetString("url")
 	flagKey, _ := cmd.Flags().GetString("api-key")
-	if err := applyURLPrecedence(flagURL, flagKey); err != nil {
+	if err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url")); err != nil {
 		return err
 	}
 
@@ -439,11 +439,17 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 // does, for a subcommand that does not go through the root's RunE: --url, then
 // $PRIZMAL_SWITCH_URL, then the config file. It never prompts and never writes.
 //
+// A malformed URL from any of the three is refused before it is applied, for
+// the reason the root command refuses one.
+//
 // A config file that exists but cannot be read is an error, not a fallback to
 // the default URL: signing in would otherwise approve a non-production device
 // on the production page, the exact wrong answer when the file's base_url was
 // unreadable.
-func applyURLPrecedence(flagURL, flagKey string) error {
+func applyURLPrecedence(flagURL, flagKey string, flagURLSet bool) error {
+	if err := checkBaseURLSources(flagURLSet, flagURL); err != nil {
+		return err
+	}
 	envconfig.SetBaseURL(flagURL)
 	envconfig.SetAPIKey(flagKey)
 	cfg, err := config.Load()

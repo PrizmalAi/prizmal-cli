@@ -120,7 +120,10 @@ func TestAuthTokenUsesCache(t *testing.T) {
 func TestAuthTokenWithoutDeviceKeySaysRunLogin(t *testing.T) {
 	useTempHome(t)
 
-	_, err := runAuthToken(t, "http://127.0.0.1:0")
+	// A loopback URL that no server listens on: the run fails on the missing
+	// key, never on the URL. Port 9 is a valid port, so the URL check leaves it
+	// alone and this test keeps proving the message rather than the validator.
+	_, err := runAuthToken(t, "http://127.0.0.1:9")
 	if err == nil {
 		t.Fatal("auth token succeeded with no device key")
 	}
@@ -239,7 +242,7 @@ func TestLoginRefusesUnreadableConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := applyURLPrecedence("", ""); err == nil {
+	if err := applyURLPrecedence("", "", false); err == nil {
 		t.Fatal("applyURLPrecedence accepted a malformed config file")
 	}
 }
