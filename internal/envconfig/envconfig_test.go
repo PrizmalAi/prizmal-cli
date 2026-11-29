@@ -5,18 +5,22 @@ import (
 	"time"
 )
 
-// resetKeys clears every key source for one test.
-func resetKeys(t *testing.T) {
+// resetSources clears every key and URL source for one test, so a value one
+// test sets cannot decide what the next one resolves.
+func resetSources(t *testing.T) {
 	t.Helper()
-	t.Setenv(KeyEnvVar, "")
-	SetAPIKey("")
-	SetPastedAPIKey("")
-	SetConfigAPIKey("")
-	t.Cleanup(func() {
+	reset := func() {
+		SetBaseURL("")
+		SetConfigBaseURL("")
+		ClearRelay()
 		SetAPIKey("")
 		SetPastedAPIKey("")
 		SetConfigAPIKey("")
-	})
+	}
+	t.Setenv(EnvVar, "")
+	t.Setenv(KeyEnvVar, "")
+	reset()
+	t.Cleanup(reset)
 }
 
 // The key resolves in the order the URL does: --api-key, then
@@ -42,7 +46,7 @@ func TestAPIKeyPrecedence(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			resetKeys(t)
+			resetSources(t)
 			t.Setenv(KeyEnvVar, tc.env)
 			SetAPIKey(tc.flag)
 			SetPastedAPIKey(tc.pasted)

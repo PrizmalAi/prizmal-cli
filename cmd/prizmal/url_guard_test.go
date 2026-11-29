@@ -75,7 +75,7 @@ func TestMalformedURLSendsNoRequest(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.configURL != "" {
-				writePrizmalBaseURL(t, home, tc.configURL)
+				writeUpdateConfig(t, home, map[string]any{"version": 1, "base_url": tc.configURL})
 			}
 
 			args := tc.args
@@ -130,20 +130,6 @@ func TestMalformedURLSendsNoRequest(t *testing.T) {
 				t.Errorf("the harness ran after a refused URL")
 			}
 		})
-	}
-}
-
-// writePrizmalBaseURL writes a config file that names a Switch URL, the source
-// a malformed value can also arrive from.
-func writePrizmalBaseURL(t *testing.T, home, baseURL string) {
-	t.Helper()
-	dir := filepath.Join(home, ".prizmal")
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	data := []byte(`{"version":1,"base_url":"` + baseURL + `"}`)
-	if err := os.WriteFile(filepath.Join(dir, "config.json"), data, 0o600); err != nil {
-		t.Fatal(err)
 	}
 }
 

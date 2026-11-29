@@ -24,20 +24,6 @@ var malformedBaseURLs = []string{
 	"https://switch.example.test#v1",
 }
 
-// resetURLs clears every URL source for one test.
-func resetURLs(t *testing.T) {
-	t.Helper()
-	t.Setenv(EnvVar, "")
-	SetBaseURL("")
-	SetConfigBaseURL("")
-	ClearRelay()
-	t.Cleanup(func() {
-		SetBaseURL("")
-		SetConfigBaseURL("")
-		ClearRelay()
-	})
-}
-
 // A URL the operator named never resolves to the production default, from any
 // source and through any endpoint shape. The default stands in only when no
 // source names a URL. A malformed --url used to keep its rank, beat the
@@ -52,7 +38,7 @@ func TestMalformedBaseURLNeverResolvesToTheDefault(t *testing.T) {
 	for name, set := range sources {
 		for _, raw := range malformedBaseURLs {
 			t.Run(name+"/"+raw, func(t *testing.T) {
-				resetURLs(t)
+				resetSources(t)
 				set(t, raw)
 				for shape, got := range map[string]string{
 					"Host":                Host().String(),
@@ -75,7 +61,7 @@ func TestMalformedBaseURLNeverResolvesToTheDefault(t *testing.T) {
 // A malformed --url beats a valid $PRIZMAL_SWITCH_URL and config base_url in
 // rank, and still never sends a request to the default host.
 func TestMalformedFlagOutranksValidSourcesWithoutFallingBack(t *testing.T) {
-	resetURLs(t)
+	resetSources(t)
 	t.Setenv(EnvVar, "http://127.0.0.1:43211")
 	SetConfigBaseURL("http://127.0.0.1:43212")
 	SetBaseURL("http://")
@@ -124,7 +110,7 @@ func TestCheckBaseURLAcceptsWellFormedValues(t *testing.T) {
 			if err := CheckBaseURL(URLSourceEnv, tc.raw); err != nil {
 				t.Fatalf("CheckBaseURL(%q) = %v, want it accepted", tc.raw, err)
 			}
-			resetURLs(t)
+			resetSources(t)
 			SetBaseURL(tc.raw)
 			if got := OpenAIBaseURL(false); got != tc.openAI {
 				t.Errorf("OpenAIBaseURL() = %q, want %q", got, tc.openAI)
