@@ -85,7 +85,9 @@ func parseBase(raw string) (*url.URL, error) {
 	}
 	// A base is a prefix every endpoint path is appended to, so a query or
 	// fragment would end up in front of /v1 and the rest of the path.
-	if u.RawQuery != "" || u.Fragment != "" {
+	// ForceQuery covers the bare "?" a value can end in: url.Parse keeps it
+	// out of RawQuery, and it would turn /v1 into the request's query.
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
 		return nil, errors.New("it carries a query or fragment, which a base URL cannot hold")
 	}
 	return u, nil

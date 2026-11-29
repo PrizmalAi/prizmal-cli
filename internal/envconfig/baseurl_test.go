@@ -21,6 +21,7 @@ var malformedBaseURLs = []string{
 	"https://switch .example.test",
 	"https://switch.example.test/v 1",
 	"https://switch.example.test?tenant=a",
+	"https://switch.example.test?",
 	"https://switch.example.test#v1",
 }
 

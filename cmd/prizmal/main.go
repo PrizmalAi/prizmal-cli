@@ -129,10 +129,15 @@ Examples:
 			// A malformed Switch URL is refused here, before the update check,
 			// the catalog fetch or the launch reads it. Every one of those
 			// dials a host, and a value that names none must not be replaced
-			// with the default. --restore writes only the harness
-			// configuration and dials nothing, so it stays available as the
-			// remedy for a config the operator has to fix.
-			if !restore {
+			// with the default.
+			//
+			// The exemption is the run that restores, not the flag: a restore
+			// writes only the harness configuration and dials nothing, so it
+			// stays available as the remedy for a config the operator has to
+			// fix. --list outranks restore and does fetch, and a bare --pick
+			// renders a picker from the catalog, so both still check the URL.
+			restores := restore && len(args) > 0 && !listFlag
+			if !restores {
 				if err := checkBaseURLSources(cmd.Flags().Changed("url"), url); err != nil {
 					return err
 				}

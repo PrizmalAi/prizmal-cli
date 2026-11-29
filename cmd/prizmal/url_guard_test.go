@@ -60,6 +60,8 @@ func TestMalformedURLSendsNoRequest(t *testing.T) {
 		{name: "flag launch", flagURL: "http://", args: []string{"--yes", "--model", "gpt-oss:20b", "claude"}, wantSource: "--url", wantValue: `"http://"`},
 		{name: "environment", envURL: "http://", args: []string{"--list"}, wantSource: "$PRIZMAL_SWITCH_URL", wantValue: `"http://"`},
 		{name: "config file", configURL: "switch.example.test", args: []string{"--list"}, wantSource: "base_url", wantValue: `"switch.example.test"`},
+		// --list outranks restore, so the run that lists still reads the URL.
+		{name: "restore with list", flagURL: "http://", args: []string{"--restore", "--list"}, wantSource: "--url", wantValue: `"http://"`},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -156,5 +158,39 @@ func TestApplyURLPrecedenceRefusesMalformedFlag(t *testing.T) {
 	// still decide the URL.
 	if err := applyURLPrecedence("", "", false); err != nil {
 		t.Fatalf("applyURLPrecedence with no --url = %v, want nil", err)
+	}
+}
+
+// The run that restores is exempt, because it writes only the harness
+// configuration and dials nothing. A config file the operator has to fix must
+// not block the remedy.
+func TestRestoreRunsWithAMalformedURL(t *testing.T) {
+	if testing.Short() {
+		t.Skip("subprocess test in short mode")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the harness recorder is a POSIX shell script")
+	}
+	prizmalBin := buildPrizmalTestBinary(t)
+
+	home := t.TempDir()
+	writeUpdateConfig(t, home, map[string]any{"version": 1, "base_url": "switch.example.test"})
+	cmd := exec.Command(prizmalBin, "--restore", "codex")
+	cmd.Env = []string{
+		"HOME=" + home,
+		"PATH=" + strings.Join([]string{"/usr/bin", "/bin"}, string(filepath.ListSeparator)),
+		"PRIZMAL_ENV=testing",
+	}
+	var stdout, stderr strings.Builder
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("--restore failed on a malformed base_url: %v\nstderr: %s", err, stderr.String())
+	}
+	if got := stderr.String(); !strings.Contains(got, "Nothing to restore") {
+		t.Errorf("stderr = %q, want the restore report", got)
+	}
+	if got := stderr.String(); strings.Contains(got, "not a usable Switch URL") {
+		t.Errorf("the restore run refused the URL it never reads\nstderr: %s", got)
 	}
 }
