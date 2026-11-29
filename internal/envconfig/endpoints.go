@@ -1,7 +1,6 @@
 package envconfig
 
 import (
-	"net/url"
 	"strings"
 )
 
@@ -24,17 +23,20 @@ func upstreamResolvedBase() string {
 	return normalizeBase(UpstreamBaseURL())
 }
 
+// normalizeBase returns the resolved base with the loopback rewrite applied
+// and any trailing "/" trimmed, so the shape helpers below can cut the suffix
+// off the end without a trailing slash splitting the match.
 func normalizeBase(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" || u.Host == "" {
-		u, _ = url.Parse(DefaultURL)
+	u, err := parseBase(raw)
+	if err != nil {
+		// CheckBaseURL refuses a malformed value before anything resolves
+		// one, so this is a value no launch reaches. Returning it as the
+		// operator spelled it leaves it unusable, which is what a typo
+		// deserves: substituting the default host here is how --url http://
+		// used to send a key to production.
+		return strings.TrimRight(strings.TrimSpace(raw), "/")
 	}
-	if u.Hostname() == "127.0.0.1" || u.Hostname() == "0.0.0.0" {
-		clone := *u
-		clone.Host = "localhost" + ":" + u.Port()
-		u = &clone
-	}
-	return strings.TrimRight(u.String(), "/")
+	return strings.TrimRight(loopbackToLocalhost(u).String(), "/")
 }
 
 // UnversionedBaseURL is the resolved base for a client that appends /v1

@@ -126,6 +126,17 @@ Examples:
 		Args:          cobra.ArbitraryArgs,
 		Version:       resolveVersion(version),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			// A malformed Switch URL is refused here, before the update check,
+			// the catalog fetch or the launch reads it. Every one of those
+			// dials a host, and a value that names none must not be replaced
+			// with the default. --restore writes only the harness
+			// configuration and dials nothing, so it stays available as the
+			// remedy for a config the operator has to fix.
+			if !restore {
+				if err := checkBaseURLSources(cmd.Flags().Changed("url"), url); err != nil {
+					return err
+				}
+			}
 			if relayFlag && listFlag {
 				return fmt.Errorf("--relay cannot be used with --list: --list answers a query without launching a harness")
 			}
@@ -287,6 +298,33 @@ Examples:
 		fmt.Fprintf(os.Stderr, "%serror: %v%s\n", launcher.AnsiRed, err, launcher.AnsiReset)
 		os.Exit(1)
 	}
+}
+
+// checkBaseURLSources refuses a malformed Switch URL from every source that
+// names one: the --url flag when it was given, $PRIZMAL_SWITCH_URL, and the
+// config file's base_url.
+//
+// Every source is checked, not only the one that wins. A value the operator set
+// and cannot use is a setting to fix, and refusing it here is what keeps a
+// malformed --url from outranking a valid $PRIZMAL_SWITCH_URL and then falling
+// back to the default host, which sent the key to production. A config file
+// that cannot be read or parsed is not reported here: the launch reads the file
+// itself and says so, and this function answers only whether the URLs are ones
+// the CLI can dial.
+func checkBaseURLSources(flagSet bool, flagURL string) error {
+	if flagSet {
+		if err := envconfig.CheckBaseURL(envconfig.URLSourceFlag, flagURL); err != nil {
+			return err
+		}
+	}
+	if err := envconfig.CheckEnvBaseURL(); err != nil {
+		return err
+	}
+	cfg, err := config.Load()
+	if err != nil || cfg == nil || cfg.BaseURL == "" {
+		return nil
+	}
+	return envconfig.CheckBaseURL(envconfig.URLSourceConfig, cfg.BaseURL)
 }
 
 // registerFlags declares every flag prizmal defines itself, on the given set.
