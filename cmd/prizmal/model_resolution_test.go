@@ -178,7 +178,7 @@ func TestDefaultModelIsUsedWhenNoFlagIsGiven(t *testing.T) {
 	setPick(t, false)
 	ask := askNobody
 
-	chosen, _, err := resolveLaunchModel(cfg, "", ask, false)
+	chosen, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -200,7 +200,7 @@ func TestSavedDefaultModelNamedDefaultIsSent(t *testing.T) {
 	setPick(t, false)
 	var rows []string
 
-	chosen, _, err := resolveLaunchModel(cfg, "", askWith(true, "picked-model", &rows), false)
+	chosen, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", askWith(true, "picked-model", &rows), false)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -223,7 +223,7 @@ func TestModelFlagOverridesDefaultModel(t *testing.T) {
 	setPick(t, false)
 	ask := askNobody
 
-	chosen, _, err := resolveLaunchModel(cfg, "", ask, false)
+	chosen, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestPickSavesTheChosenModelAsDefault(t *testing.T) {
 	setPick(t, true)
 	ask := askWith(true, "picked-model", nil)
 
-	chosen, _, err := resolveLaunchModel(cfg, "", ask, false)
+	chosen, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -266,7 +266,7 @@ func TestPickSkipsTheSavedDefault(t *testing.T) {
 	setPick(t, true)
 	ask := askWith(true, "fresh-choice", nil)
 
-	chosen, _, err := resolveLaunchModel(cfg, "", ask, false)
+	chosen, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -286,7 +286,7 @@ func TestPickDefaultModelSavesAndReturnsTheChoice(t *testing.T) {
 	setPick(t, true)
 	ask := askWith(true, "fresh-choice", nil)
 
-	if err := pickDefaultModel(cfg, ask); err != nil {
+	if err := pickDefaultModel(cfg, config.DefaultProfileName, ask); err != nil {
 		t.Fatalf("pickDefaultModel: %v", err)
 	}
 	if got := readDefaultModel(t, home); got != "fresh-choice" {
@@ -303,7 +303,7 @@ func TestPickDefaultModelReportsWhatItSaved(t *testing.T) {
 	ask := askWith(true, "chosen-model", nil)
 
 	stderr := captureStream(t, &os.Stderr, func() {
-		if err := pickDefaultModel(cfg, ask); err != nil {
+		if err := pickDefaultModel(cfg, config.DefaultProfileName, ask); err != nil {
 			t.Fatalf("pickDefaultModel: %v", err)
 		}
 	})
@@ -329,7 +329,7 @@ func TestPickDefaultModelKeepsStdoutMachineReadable(t *testing.T) {
 	ask := askWith(true, "chosen-model", nil)
 
 	stdout := captureStream(t, &os.Stdout, func() {
-		if err := pickDefaultModel(cfg, ask); err != nil {
+		if err := pickDefaultModel(cfg, config.DefaultProfileName, ask); err != nil {
 			t.Fatalf("pickDefaultModel: %v", err)
 		}
 	})
@@ -371,7 +371,7 @@ func TestPickDefaultModelCreatesTheConfig(t *testing.T) {
 	home := emptyHome(t)
 	setPick(t, true)
 
-	if err := pickDefaultModel(nil, askWith(true, "picked-model", nil)); err != nil {
+	if err := pickDefaultModel(nil, config.DefaultProfileName, askWith(true, "picked-model", nil)); err != nil {
 		t.Fatalf("pickDefaultModel: %v", err)
 	}
 	if got := readDefaultModel(t, home); got != "picked-model" {
@@ -395,7 +395,7 @@ func TestPickDefaultModelGatesBeforeTheFetch(t *testing.T) {
 	setPick(t, true)
 	ask := askWith(true, "picked", nil)
 
-	err := pickDefaultModel(cfg, ask)
+	err := pickDefaultModel(cfg, config.DefaultProfileName, ask)
 	if err == nil {
 		t.Fatal("a keyless pick must be refused")
 	}
@@ -414,7 +414,7 @@ func TestPickDefaultModelFailsOnAnUnreadableCatalog(t *testing.T) {
 	setPick(t, true)
 	ask := askWith(true, "picked", nil)
 
-	if err := pickDefaultModel(cfg, ask); err == nil {
+	if err := pickDefaultModel(cfg, config.DefaultProfileName, ask); err == nil {
 		t.Fatal("the picker mode must fail when the model list cannot be read")
 	}
 	// The old default must survive a failed pick.
@@ -435,7 +435,7 @@ func TestModelFlagIsUnambiguousInALaunch(t *testing.T) {
 	setPick(t, true)
 	ask := askNobody
 
-	chosen, _, err := resolveLaunchModel(cfg, "", ask, false)
+	chosen, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -454,7 +454,7 @@ func TestNoModelAndNoTerminalFailsNamingTheRoutedModels(t *testing.T) {
 	setPick(t, false)
 	ask := askNobody
 
-	_, _, err := resolveLaunchModel(cfg, "", ask, false)
+	_, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 	if err == nil {
 		t.Fatal("a launch with no model and no terminal must fail")
 	}
@@ -487,7 +487,7 @@ func TestHeadlessRunDoesNotOpenTheMenu(t *testing.T) {
 		},
 	}
 
-	_, _, err := resolveLaunchModel(cfg, "", ask, true)
+	_, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, true)
 	if menuOpened {
 		t.Fatal("the headless launch opened the menu")
 	}
@@ -513,7 +513,7 @@ func TestPickStillOpensOnATerminalForAHeadlessRun(t *testing.T) {
 	setPick(t, true)
 	ask := askWith(true, "picked-model", nil)
 
-	chosen, _, err := resolveLaunchModel(cfg, "", ask, true)
+	chosen, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, true)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -532,7 +532,7 @@ func TestSavedDefaultIsUsedInAHeadlessRun(t *testing.T) {
 	setModel(t, "")
 	setPick(t, false)
 
-	chosen, _, err := resolveLaunchModel(cfg, "", askNobody, true)
+	chosen, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", askNobody, true)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -549,7 +549,7 @@ func TestPickDefaultModelRefusesWithoutATerminal(t *testing.T) {
 	setPick(t, true)
 	ask := askWith(false, "picked", nil)
 
-	err := pickDefaultModel(cfg, ask)
+	err := pickDefaultModel(cfg, config.DefaultProfileName, ask)
 	if err == nil {
 		t.Fatal("--pick without a terminal must fail rather than hang")
 	}
@@ -569,7 +569,7 @@ func TestBareLaunchOnATerminalOpensThePicker(t *testing.T) {
 	var sawRows []string
 	ask := askWith(true, "chosen-here", &sawRows)
 
-	chosen, catalog, err := resolveLaunchModel(cfg, "", ask, false)
+	chosen, catalog, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -610,7 +610,7 @@ func TestNoLaunchPathInventsAModelName(t *testing.T) {
 			setPick(t, false)
 			ask := askWith(true, "picked-model", nil)
 
-			chosen, _, err := resolveLaunchModel(cfg, "", ask, false)
+			chosen, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 			if err != nil {
 				t.Fatalf("resolveLaunchModel: %v", err)
 			}
@@ -630,9 +630,9 @@ func TestPickWithoutAConfigStillLaunches(t *testing.T) {
 	home := emptyHome(t)
 	ask := askWith(true, "picked-model", nil)
 
-	chosen, _, err := resolveLaunchModel(nil, "", ask, false)
+	chosen, _, err := resolveLaunchModel(nil, config.DefaultProfileName, "", ask, false)
 	if err != nil {
-		t.Fatalf("resolveLaunchModel(nil, empty): %v", err)
+		t.Fatalf("resolveLaunchModel(nil, config.DefaultProfileName, empty): %v", err)
 	}
 	if chosen != "picked-model" {
 		t.Fatalf("resolved %q, want picked-model", chosen)
@@ -665,7 +665,7 @@ func TestSaveDefaultModelWithNilConfigKeepsExistingFields(t *testing.T) {
 		"default_model": "old-model",
 	})
 
-	if err := saveDefaultModel(nil, "picked-model"); err != nil {
+	if err := saveDefaultModel(config.DefaultProfileName, "picked-model"); err != nil {
 		t.Fatalf("saveDefaultModel: %v", err)
 	}
 	assertConfigFields(t, home, map[string]any{
@@ -681,7 +681,7 @@ func TestSaveDefaultModelWithNilConfigKeepsExistingFields(t *testing.T) {
 func TestSaveDefaultModelWithNilConfigCreatesMinimalFile(t *testing.T) {
 	home := emptyHome(t)
 
-	if err := saveDefaultModel(nil, "picked-model"); err != nil {
+	if err := saveDefaultModel(config.DefaultProfileName, "picked-model"); err != nil {
 		t.Fatalf("saveDefaultModel: %v", err)
 	}
 	assertConfigFields(t, home, map[string]any{"version": float64(1), "default_model": "picked-model"})
@@ -700,7 +700,7 @@ func TestSaveDefaultModelWithNilConfigFailsOnUnreadableConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := saveDefaultModel(nil, "picked-model"); err == nil {
+	if err := saveDefaultModel(config.DefaultProfileName, "picked-model"); err == nil {
 		t.Fatal("saveDefaultModel succeeded on an unparsable config")
 	}
 	got, err := os.ReadFile(path)
@@ -747,7 +747,7 @@ func TestPickerRefusesAKeylessRemoteFetch(t *testing.T) {
 	setPick(t, true)
 	ask := askWith(true, "picked-model", nil)
 
-	_, _, err := resolveLaunchModel(cfg, "", ask, false)
+	_, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 	if err == nil {
 		t.Fatal("a keyless picker run must be refused")
 	}
@@ -771,7 +771,7 @@ func TestCatalogFetchFailureDoesNotStopAModelFlagLaunch(t *testing.T) {
 	setPick(t, false)
 	ask := askNobody
 
-	chosen, catalog, err := resolveLaunchModel(cfg, "", ask, false)
+	chosen, catalog, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -792,7 +792,7 @@ func TestCatalogFetchFailureStopsThePicker(t *testing.T) {
 	setPick(t, true)
 	ask := askWith(true, "picked-model", nil)
 
-	_, _, err := resolveLaunchModel(cfg, "", ask, false)
+	_, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 	if err == nil {
 		t.Fatal("the picker must not open when the model list could not be read")
 	}
@@ -818,7 +818,7 @@ func TestSaveShortcutSavesAPlainLaunchPick(t *testing.T) {
 	setModel(t, "")
 	setPick(t, false)
 
-	chosen, _, err := resolveLaunchModel(cfg, "", askSaving("picked-model"), false)
+	chosen, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", askSaving("picked-model"), false)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -838,7 +838,7 @@ func TestPlainLaunchPickIsNeverSaved(t *testing.T) {
 	setPick(t, false)
 
 	cfg, home := writeConfig(t, map[string]any{"version": 1})
-	if _, _, err := resolveLaunchModel(cfg, "", askWith(true, "picked-model", nil), false); err != nil {
+	if _, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", askWith(true, "picked-model", nil), false); err != nil {
 		t.Fatalf("resolveLaunchModel with a config: %v", err)
 	}
 	if got := readDefaultModel(t, home); got != "" {
@@ -846,7 +846,7 @@ func TestPlainLaunchPickIsNeverSaved(t *testing.T) {
 	}
 
 	home = emptyHome(t)
-	if _, _, err := resolveLaunchModel(nil, "", askWith(true, "picked-model", nil), false); err != nil {
+	if _, _, err := resolveLaunchModel(nil, config.DefaultProfileName, "", askWith(true, "picked-model", nil), false); err != nil {
 		t.Fatalf("resolveLaunchModel without a config: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(home, config.PrizmalDir, config.PrizmalFileName)); !os.IsNotExist(err) {
@@ -862,7 +862,7 @@ func TestModelFlagNeverWritesTheConfig(t *testing.T) {
 
 	home := emptyHome(t)
 	setModel(t, "flag-model")
-	chosen, _, err := resolveLaunchModel(nil, "", askNobody, false)
+	chosen, _, err := resolveLaunchModel(nil, config.DefaultProfileName, "", askNobody, false)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
@@ -874,7 +874,7 @@ func TestModelFlagNeverWritesTheConfig(t *testing.T) {
 	}
 
 	cfg, home := writeConfig(t, map[string]any{"version": 1, "default_model": "saved-model"})
-	if _, _, err := resolveLaunchModel(cfg, "", askNobody, false); err != nil {
+	if _, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", askNobody, false); err != nil {
 		t.Fatalf("resolveLaunchModel with a config: %v", err)
 	}
 	if got := readDefaultModel(t, home); got != "saved-model" {
@@ -891,11 +891,11 @@ func TestSavedDefaultCreatesAConfigWithoutCredentials(t *testing.T) {
 	setModel(t, "")
 	setPick(t, false)
 
-	cfg, err := ensureConfigWith(func(string) (string, error) { return "", nil }, false)
+	cfg, err := ensureConfigWith(nil, func(string) (string, error) { return "", nil }, false)
 	if err != nil || cfg != nil {
 		t.Fatalf("ensureConfigWith = %v, %v; want a nil config and no error", cfg, err)
 	}
-	if _, _, err := resolveLaunchModel(cfg, "", askSaving("picked-model"), false); err != nil {
+	if _, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", askSaving("picked-model"), false); err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}
 
@@ -923,7 +923,11 @@ func TestBareLaunchUsesTheSavedDefaultOnADeviceMachine(t *testing.T) {
 	setModel(t, "")
 	setPick(t, false)
 
-	cfg, err := ensureConfigWith(func(string) (string, error) { return "", nil }, false)
+	loaded, err := config.Load()
+	if err != nil {
+		t.Fatalf("load the config: %v", err)
+	}
+	cfg, err := ensureConfigWith(loaded, func(string) (string, error) { return "", nil }, false)
 	if err != nil || cfg == nil {
 		t.Fatalf("ensureConfigWith = %v, %v; want the saved config", cfg, err)
 	}
@@ -935,7 +939,7 @@ func TestBareLaunchUsesTheSavedDefaultOnADeviceMachine(t *testing.T) {
 		return menu(rows)
 	}
 
-	chosen, _, err := resolveLaunchModel(cfg, "", ask, false)
+	chosen, _, err := resolveLaunchModel(cfg, config.DefaultProfileName, "", ask, false)
 	if err != nil {
 		t.Fatalf("resolveLaunchModel: %v", err)
 	}

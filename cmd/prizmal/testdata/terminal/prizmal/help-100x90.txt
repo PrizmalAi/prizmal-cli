@@ -1,15 +1,13 @@
-Launch a coding-agent harness (Claude Code, Codex, OpenCode, Pi, ...) configured
-to use the Prizmal Switch endpoint.
 
 The provider URL is resolved from (in order):
   1. the --url flag
   2. the $PRIZMAL_SWITCH_URL environment variable
-  3. the config file (base_url in ~/.prizmal/config.json)
+  3. the selected profile's base_url
   4. the default https://api.prizmal.ai
 
 The provider API key resolves from --api-key, then $PRIZMAL_SWITCH_KEY,
-then the config file's api_key, the same order the URL follows. The launch
-announces which source was used:
+then the selected profile's api_key, the same order the URL follows. The
+launch announces which source was used:
   using api key from: --api-key | $PRIZMAL_SWITCH_KEY | config file (~/.prizmal/config.json) | none
 Launching against a remote host with no credential is refused; loopback
 URLs need no key, and --allow-unauthenticated overrides the refusal.
@@ -23,7 +21,7 @@ That string is split like a shell line, so quotes keep a value together.
 prizmal adds a configured flag only when the launch does not already carry it,
 and it does not check the arguments against the harness.
 
-Flags before the integration name are prizmal's own: --model, --url,
+Flags before the integration name are prizmal's own: --model, --profile, --url,
 --api-key, --relay, --yes, --list, --restore, --persist. Every argument after the
 integration name is handed to the harness unchanged, so claude --resume
 <session-id> and any other harness flag needs no separator and can never
@@ -60,6 +58,7 @@ Available Commands:
   completion  Generate the autocompletion script for the specified shell
   help        Help about any command
   login       Approve this machine in your browser, so prizmal claude needs no key
+  profile     List the launcher profiles, or choose the active one
 
 Flags:
       --allow-unauthenticated[=true|false]   allow an unauthenticated launch against a remote Switch
@@ -75,6 +74,7 @@ xit
 persistent until --restore)
       --pick[=true|false]                    choose a model from this switch key's tenant, and save
 it as the default
+      --profile string                       profile to run (or $PRIZMAL_PROFILE)
       --relay[=true|false]                   route the launched harness through a per-session loopba
 ck relay
       --restore[=true|false]                 restore the integration's original configuration and ex

@@ -314,6 +314,9 @@ func cmdLogin(cmd *cobra.Command, _ []string) error {
 	if err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url")); err != nil {
 		return err
 	}
+	if err := loginProfileRefusal(envconfig.Profile()); err != nil {
+		return err
+	}
 
 	reapprove, _ := cmd.Flags().GetBool("reapprove")
 
@@ -379,6 +382,33 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 	flagKey, _ := cmd.Flags().GetString("api-key")
 	if err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url")); err != nil {
 		return err
+	}
+	profileName := envconfig.Profile()
+
+	// A sealed profile that holds a switch key is served by that key. The
+	// device key belongs to another credential, and reading it would fail the
+	// helper with "device not authorized" on a Switch that never enrolled it.
+	if profileName != config.DefaultProfileName {
+		cfg, err := readConfig()
+		if err != nil {
+			return err
+		}
+		if key := cfg.Settings(profileName).APIKey; key != nil {
+			resolved, err := key.Resolve()
+			if err != nil {
+				return err
+			}
+			if !device.ValidHelperOutput(resolved) {
+				return fmt.Errorf("the profile's api key is not printable ASCII within Claude Code's limit")
+			}
+			// stdout carries the key and nothing else.
+			_, _ = fmt.Fprintln(os.Stdout, resolved)
+			return nil
+		}
+		// A profile that names a device login has no key this build can read:
+		// the machine's one device key belongs to the default profile, and
+		// printing it here would hand one Switch's token to another.
+		return fmt.Errorf("profile %q holds a device login, and this build reads only the default profile's device key at ~/.prizmal; set api_key in the profile's entry or run prizmal profile use default", profileName)
 	}
 
 	key, err := device.LoadKey()
@@ -447,24 +477,30 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 // on the production page, the exact wrong answer when the file's base_url was
 // unreadable.
 func applyURLPrecedence(flagURL, flagKey string, flagURLSet bool) error {
-	if err := checkBaseURLSources(flagURLSet, flagURL); err != nil {
+	cfg, err := readConfig()
+	if err != nil {
+		return fmt.Errorf("could not read the config file: %w", err)
+	}
+	profileName, err := config.SelectProfile(cfg, "", os.Getenv(envconfig.ProfileEnvVar))
+	if err != nil {
+		return err
+	}
+	envconfig.SetProfile(profileName)
+	if profileName != config.DefaultProfileName && cfg.Settings(profileName).BaseURL == "" {
+		return fmt.Errorf("profile %q names no Switch: set base_url in its entry in %s", profileName, config.PrizmalFileName)
+	}
+	if err := checkBaseURLSources(cfg, profileName, flagURLSet, flagURL); err != nil {
 		return err
 	}
 	envconfig.SetBaseURL(flagURL)
 	envconfig.SetAPIKey(flagKey)
-	cfg, err := config.Load()
-	if err != nil {
-		if errors.Is(err, config.ErrNoConfig) {
-			return nil
-		}
-		return fmt.Errorf("could not read the config file: %w", err)
+	settings := cfg.Settings(profileName)
+	if settings.BaseURL != "" {
+		envconfig.SetConfigBaseURL(settings.BaseURL)
 	}
-	if cfg.BaseURL != "" {
-		envconfig.SetConfigBaseURL(cfg.BaseURL)
-	}
-	if flagKey == "" && envconfig.EnvAPIKey() == "" && cfg.APIKey != nil {
-		if resolved, err := cfg.APIKey.Resolve(); err == nil {
-			envconfig.SetConfigAPIKey(resolved)
+	if flagKey == "" && envconfig.EnvAPIKey() == "" && settings.APIKey != nil {
+		if resolved, err := settings.APIKey.Resolve(); err == nil {
+			envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
 		}
 	}
 	return nil

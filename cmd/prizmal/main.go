@@ -45,6 +45,7 @@ var (
 	listFlag             bool
 	pickFlag             bool
 	subagentModel        string
+	profile              string
 )
 
 // usageLine is the first line of `prizmal --help`. It spells `[flags]` itself,
@@ -81,20 +82,27 @@ func main() {
 		Long: `Launch a coding-agent harness (Claude Code, Codex, OpenCode, Pi, ...) configured
 to use the Prizmal Switch endpoint.
 
+A command runs one profile. --profile, then $PRIZMAL_PROFILE, then the
+file's active_profile, then the default profile choose it. The default
+profile is the top level of ~/.prizmal/config.json, so a machine that adds no
+profile behaves as it always has. A named profile lives under "profiles",
+names its own Switch, credential, default model and harness arguments, and
+the profile list command prints them.
+
 The provider URL is resolved from (in order):
   1. the --url flag
   2. the $PRIZMAL_SWITCH_URL environment variable
-  3. the config file (base_url in ~/.prizmal/config.json)
+  3. the selected profile's base_url
   4. the default ` + envconfig.DefaultURL + `
 
 The provider API key resolves from --api-key, then $PRIZMAL_SWITCH_KEY,
-then the config file's api_key, the same order the URL follows. The launch
-announces which source was used:
+then the selected profile's api_key, the same order the URL follows. The
+launch announces which source was used:
   using api key from: --api-key | $PRIZMAL_SWITCH_KEY | config file (~/.prizmal/config.json) | none
 Launching against a remote host with no credential is refused; loopback
 URLs need no key, and --allow-unauthenticated overrides the refusal.
 
-` + harnessArgsHelp + `Flags before the integration name are prizmal's own: --model, --url,
+` + harnessArgsHelp + `Flags before the integration name are prizmal's own: --model, --profile, --url,
 --api-key, --relay, --yes, --list, --restore, --persist. Every argument after the
 integration name is handed to the harness unchanged, so claude --resume
 <session-id> and any other harness flag needs no separator and can never
@@ -137,8 +145,33 @@ Examples:
 			// fix. --list outranks restore and does fetch, and a bare --pick
 			// renders a picker from the catalog, so both still check the URL.
 			restores := restore && len(args) > 0 && !listFlag
+
+			// The file is read once here, because the profile selection needs
+			// it and every URL and key below comes from the profile it names.
+			// An absent file is a machine that signed in with a device key and
+			// never pasted one; a file that cannot be read is an error, never
+			// an empty config.
+			cfg, err := readConfig()
+			if err != nil {
+				return err
+			}
+
+			// Profile selection: --profile, then $PRIZMAL_PROFILE, then
+			// active_profile, then default. It runs before anything dials: a
+			// name the file does not hold stops the command instead of running
+			// it against another Switch. A restore writes only a harness
+			// configuration, so it selects nothing: a config the operator has to
+			// fix must not block the remedy.
+			profileName, err := selectedProfile(cfg, profile, restores)
+			if err != nil {
+				return err
+			}
+			envconfig.SetProfile(profileName)
 			if !restores {
-				if err := checkBaseURLSources(cmd.Flags().Changed("url"), url); err != nil {
+				if profileName != config.DefaultProfileName && cfg.Settings(profileName).BaseURL == "" {
+					return fmt.Errorf("profile %q names no Switch: set base_url in its entry in %s", profileName, config.PrizmalFileName)
+				}
+				if err := checkBaseURLSources(cfg, profileName, cmd.Flags().Changed("url"), url); err != nil {
 					return err
 				}
 			}
@@ -190,29 +223,36 @@ Examples:
 			envconfig.SetBaseURL(url)
 			envconfig.SetAPIKey(apiKey)
 
-			cfg, err := ensureConfig()
+			// The first run may write the file, so the settings are read after
+			// it. Until a profile exists the first run can only create the
+			// default profile, because a named one is created by a login.
+			cfg, err = ensureConfig(cfg)
 			if err != nil {
 				return err
 			}
+			settings := cfg.Settings(profileName)
 
-			// URL precedence: --url > $PRIZMAL_SWITCH_URL > config base_url
-			// > default. SetConfigBaseURL only fills the gap below the env var.
-			if cfg != nil && cfg.BaseURL != "" {
-				envconfig.SetConfigBaseURL(cfg.BaseURL)
+			// URL precedence: --url > $PRIZMAL_SWITCH_URL > the selected
+			// profile's base_url > default. SetConfigBaseURL only fills the gap
+			// below the environment variable. A named profile names its own
+			// Switch, and the top level belongs to the default profile, so one
+			// profile's URL never stands in for another's.
+			if settings.BaseURL != "" {
+				envconfig.SetConfigBaseURL(settings.BaseURL)
 			}
 
-			// API key precedence: --api-key > $PRIZMAL_SWITCH_KEY > config
-			// api_key (resolved), the same order the URL follows. A key that
-			// a higher source already supplies is not resolved at all, so a
-			// command-form api_key does not run when the flag or the
-			// environment wins. announceKeySource tells the operator which
-			// source won.
-			if apiKey == "" && envconfig.EnvAPIKey() == "" && cfg != nil && cfg.APIKey != nil {
-				resolved, err := cfg.APIKey.Resolve()
+			// API key precedence: --api-key > $PRIZMAL_SWITCH_KEY > the
+			// selected profile's api_key (resolved), the same order the URL
+			// follows. A key that a higher source already supplies is not
+			// resolved at all, so a command-form api_key does not run when the
+			// flag or the environment wins. announceKeySource tells the
+			// operator which source won.
+			if apiKey == "" && envconfig.EnvAPIKey() == "" && settings.APIKey != nil {
+				resolved, err := settings.APIKey.Resolve()
 				if err != nil {
 					return err
 				}
-				envconfig.SetConfigAPIKey(resolved)
+				envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
 			}
 
 			// Device mode: an enrolled device key becomes the credential when
@@ -230,7 +270,11 @@ Examples:
 			// login entirely and runs on the key this block already resolved.
 			// A bare `prizmal` lists the integrations and must not refresh a
 			// token, or hit the network, to print a table.
-			if apiKey == "" && (listFlag || pickFlag || len(args) > 0) && deviceLoginApplies(listFlag, args) {
+			// A named profile's device login needs a device key of its own,
+			// under profiles/<name>/, and this build keeps one key for the
+			// machine. Device mode therefore runs for the default profile
+			// only; a named profile resolves its stored api_key instead.
+			if profileName == config.DefaultProfileName && apiKey == "" && (listFlag || pickFlag || len(args) > 0) && deviceLoginApplies(listFlag, args) {
 				if err := enterDeviceMode(); err != nil {
 					return err
 				}
@@ -265,7 +309,7 @@ Examples:
 			// `prizmal --pick claude` chooses a model and starts Claude Code
 			// with it.
 			if pickFlag && len(args) == 0 {
-				return pickDefaultModel(cfg, ask)
+				return pickDefaultModel(cfg, profileName, ask)
 			}
 
 			if len(args) == 0 {
@@ -274,7 +318,7 @@ Examples:
 			launcher.SetConfirmPolicy(yes)
 			launcher.SetSubagentModel(subagentModel)
 			integration, extraArgs := splitLaunchInvocation(args)
-			return launch(integration, extraArgs, cfg, ask)
+			return launch(integration, extraArgs, cfg, profileName, ask)
 		},
 	}
 
@@ -284,6 +328,7 @@ Examples:
 	// They are the only two things that need the device key, and they run
 	// without a model, a catalog or a harness.
 	root.AddCommand(deviceCommands()...)
+	root.AddCommand(profileCommands()...)
 
 	// Flag parsing stops at the first non-flag token, the integration name,
 	// and every later token is handed to the harness unchanged. Interspersed
@@ -305,18 +350,53 @@ Examples:
 	}
 }
 
+// configKeySource names the place the selected profile's key came from, so the
+// launch announcement says "profile \"staging\"" rather than the file a
+// default-profile key comes from.
+func configKeySource(profileName string) envconfig.KeySource {
+	if profileName == config.DefaultProfileName {
+		return envconfig.KeySourceConfig
+	}
+	return envconfig.KeySource(fmt.Sprintf("profile %q in %s", profileName, config.PrizmalFileName))
+}
+
+// selectedProfile answers the profile a command runs. A restore writes only a
+// harness configuration and dials nothing, so it runs the default profile and
+// never reads the selection: a config the operator has to fix must not block
+// the run that fixes the harness.
+func selectedProfile(cfg *config.Config, flag string, restoring bool) (string, error) {
+	if restoring {
+		return config.DefaultProfileName, nil
+	}
+	return config.SelectProfile(cfg, flag, os.Getenv(envconfig.ProfileEnvVar))
+}
+
+// readConfig reads the config file, and answers a nil Config when there is
+// none: a machine that signed in with a device key has no file, and that is
+// the default profile with nothing set.
+func readConfig() (*config.Config, error) {
+	cfg, err := config.Load()
+	if errors.Is(err, config.ErrNoConfig) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return cfg, nil
+}
+
 // checkBaseURLSources refuses a malformed Switch URL from every source that
 // names one: the --url flag when it was given, $PRIZMAL_SWITCH_URL, and the
-// config file's base_url.
+// selected profile's base_url.
 //
 // Every source is checked, not only the one that wins. A value the operator set
 // and cannot use is a setting to fix, and refusing it here is what keeps a
 // malformed --url from outranking a valid $PRIZMAL_SWITCH_URL and then falling
 // back to the default host, which sent the key to production. A config file
-// that cannot be read or parsed is not reported here: the launch reads the file
-// itself and says so, and this function answers only whether the URLs are ones
-// the CLI can dial.
-func checkBaseURLSources(flagSet bool, flagURL string) error {
+// that cannot be read or parsed is not reported here: the command reads the
+// file itself and says so, and this function answers only whether the URLs are
+// ones the CLI can dial.
+func checkBaseURLSources(cfg *config.Config, profileName string, flagSet bool, flagURL string) error {
 	if flagSet {
 		if err := envconfig.CheckBaseURL(envconfig.URLSourceFlag, flagURL); err != nil {
 			return err
@@ -325,8 +405,11 @@ func checkBaseURLSources(flagSet bool, flagURL string) error {
 	if err := envconfig.CheckEnvBaseURL(); err != nil {
 		return err
 	}
-	cfg, err := config.Load()
-	if err != nil || cfg == nil || cfg.BaseURL == "" {
+	if profileName != config.DefaultProfileName {
+		source := envconfig.URLSource(fmt.Sprintf("profile %q", profileName))
+		return envconfig.CheckBaseURL(source, cfg.Settings(profileName).BaseURL)
+	}
+	if cfg == nil || cfg.BaseURL == "" {
 		return nil
 	}
 	return envconfig.CheckBaseURL(envconfig.URLSourceConfig, cfg.BaseURL)
@@ -344,6 +427,7 @@ func registerFlags(flags *pflag.FlagSet) {
 	// prompt instead of the print run they meant. Long form only.
 	flags.BoolVar(&pickFlag, "pick", false, "choose a model from this switch key's tenant, and save it as the default")
 	flags.StringVar(&subagentModel, "subagent-model", "", "model for subagents, which default to the session model (Claude Code and Codex)")
+	flags.StringVar(&profile, "profile", "", "profile to run (or $"+envconfig.ProfileEnvVar+")")
 	flags.StringVarP(&url, "url", "u", "", "provider base URL (or $"+envconfig.EnvVar+")")
 	flags.StringVarP(&apiKey, "api-key", "k", "", "provider API key (or $"+envconfig.KeyEnvVar+")")
 	flags.BoolVar(&relayFlag, "relay", false, "route the launched harness through a per-session loopback relay")
@@ -473,15 +557,15 @@ func runnerShowsModelList(runner launcher.Runner) bool {
 // and so a test states its own without restoring anything afterwards.
 //
 // headless says the harness runs one prompt and exits, so there is no session
-func resolveLaunchModel(cfg *config.Config, harnessModel string, ask launcher.Asking, headless bool) (string, []launcher.LaunchModel, error) {
-	return resolveLaunchModelFor(cfg, harnessModel, ask, headless, tiers.Generic)
+func resolveLaunchModel(cfg *config.Config, profileName, harnessModel string, ask launcher.Asking, headless bool) (string, []launcher.LaunchModel, error) {
+	return resolveLaunchModelFor(cfg, profileName, harnessModel, ask, headless, tiers.Generic)
 }
 
 // resolveLaunchModelFor is resolveLaunchModel for a launch whose picker shows
 // vocab's rows: the tier words of the harness it launches, or the router
 // configs alone for a harness without tier words.
-func resolveLaunchModelFor(cfg *config.Config, harnessModel string, ask launcher.Asking, headless bool, vocab tiers.Vocabulary) (string, []launcher.LaunchModel, error) {
-	choice, err := resolveLaunchChoice(cfg, harnessModel, ask, headless, vocab)
+func resolveLaunchModelFor(cfg *config.Config, profileName, harnessModel string, ask launcher.Asking, headless bool, vocab tiers.Vocabulary) (string, []launcher.LaunchModel, error) {
+	choice, err := resolveLaunchChoice(cfg, profileName, harnessModel, ask, headless, vocab)
 	return choice.model, choice.catalog, err
 }
 
@@ -499,9 +583,12 @@ type launchChoice struct {
 // resolveLaunchChoice is resolveLaunchModelFor, and says whether the picker
 // chose the model. The launch checks a picked name against the catalog and
 // sends a typed one as it is.
-func resolveLaunchChoice(cfg *config.Config, harnessModel string, ask launcher.Asking, headless bool, vocab tiers.Vocabulary) (launchChoice, error) {
+func resolveLaunchChoice(cfg *config.Config, profileName, harnessModel string, ask launcher.Asking, headless bool, vocab tiers.Vocabulary) (launchChoice, error) {
 	ctx := context.Background()
 
+	// The default model belongs to the profile the launch runs, so a staging
+	// pick never stands in for a production launch.
+	settings := cfg.Settings(profileName)
 	switch {
 	case model != "":
 		return launchChoice{model: model, catalog: launcher.BestEffortCatalog(ctx, os.Stderr)}, nil
@@ -509,8 +596,8 @@ func resolveLaunchChoice(cfg *config.Config, harnessModel string, ask launcher.A
 	case harnessModel != "":
 		return launchChoice{model: harnessModel, catalog: launcher.BestEffortCatalog(ctx, os.Stderr)}, nil
 
-	case cfg != nil && cfg.DefaultModel != "" && !pickFlag:
-		return launchChoice{model: cfg.DefaultModel, catalog: launcher.BestEffortCatalog(ctx, os.Stderr)}, nil
+	case settings.DefaultModel != "" && !pickFlag:
+		return launchChoice{model: settings.DefaultModel, catalog: launcher.BestEffortCatalog(ctx, os.Stderr)}, nil
 	}
 
 	// --pick is the operator asking for the menu, and nothing else can answer
@@ -552,27 +639,23 @@ func resolveLaunchChoice(cfg *config.Config, harnessModel string, ask launcher.A
 	// default when the operator asked for that: --pick, or the picker's save
 	// shortcut.
 	if pickFlag || picked.Save {
-		if err := saveDefaultModel(cfg, picked.Model); err != nil {
+		if err := saveDefaultModel(profileName, picked.Model); err != nil {
 			return launchChoice{}, err
 		}
 	}
 	return launchChoice{model: picked.Model, catalog: catalog, picked: true}, nil
 }
 
-// saveDefaultModel writes model as the default, under the config lock, so a
-// write that changes another member in the same moment survives. It changes
-// only default_model. A machine with no file gets a new one: a device-login
-// machine has none because the device key is its credential, so the new file
-// holds the version and the default alone, with base_url and api_key omitted
-// when empty. A file that cannot be read fails the save and is left as it was.
-func saveDefaultModel(cfg *config.Config, model string) error {
-	if cfg != nil {
-		// Keep the caller's copy in step with what the file will hold.
-		cfg.DefaultModel = model
-	}
+// saveDefaultModel writes model as the selected profile's default, under the
+// config lock, so a write that changes another member in the same moment
+// survives. It changes only that profile's default_model. A machine with no
+// file gets a new one: a device-login machine has none because the device key
+// is its credential, so the new file holds the version and the default alone,
+// with base_url and api_key omitted when empty. A file that cannot be read
+// fails the save and is left as it was.
+func saveDefaultModel(profileName, model string) error {
 	if _, err := config.Update(func(c *config.Config, _ bool) error {
-		c.DefaultModel = model
-		return nil
+		return c.SetDefaultModel(profileName, model)
 	}); err != nil {
 		return fmt.Errorf("could not save the default model: %w", err)
 	}
@@ -608,7 +691,7 @@ func noModelSelectedError(ctx context.Context) error {
 // ask is the launch's way of reaching the operator, carried from the command
 // that started it: whether a person is there to answer, and the menu that asks
 // them.
-func pickDefaultModel(cfg *config.Config, ask launcher.Asking) error {
+func pickDefaultModel(cfg *config.Config, profileName string, ask launcher.Asking) error {
 	// The menu needs a person. Refusing up front beats opening a full-screen list on a
 	// pipe, which would read whatever arrives on stdin as keystrokes.
 	if !ask.CanAsk() {
@@ -631,7 +714,7 @@ func pickDefaultModel(cfg *config.Config, ask launcher.Asking) error {
 	}
 	chosen := picked.Model
 
-	if err := saveDefaultModel(cfg, chosen); err != nil {
+	if err := saveDefaultModel(profileName, chosen); err != nil {
 		return err
 	}
 
@@ -666,14 +749,12 @@ func splitLaunchInvocation(args []string) (string, []string) {
 	return args[0], slices.Clone(args[1:])
 }
 
-// withConfiguredArgs adds the arguments the config's harnesses section holds
-// for the integration, except the flags the launch already carries. cfg may be
-// nil on a machine with no config file.
-func withConfiguredArgs(cfg *config.Config, name string, extra []string) ([]string, error) {
-	if cfg == nil {
-		return extra, nil
-	}
-	configured, err := launcher.SplitArgs(cfg.Harnesses[name].Args)
+// withConfiguredArgs adds the arguments the selected profile's harnesses
+// section holds for the integration, except the flags the launch already
+// carries. A profile inherits nothing from the default profile, and settings
+// is zero on a machine with no config file.
+func withConfiguredArgs(settings config.Settings, name string, extra []string) ([]string, error) {
+	configured, err := launcher.SplitArgs(settings.Harnesses[name].Args)
 	if err != nil {
 		return nil, fmt.Errorf("%s: harnesses.%s.args: %w", config.PrizmalFileName, name, err)
 	}
@@ -790,7 +871,7 @@ func ensureHarnessUsable(name string) error {
 // ask is how it reaches the operator when nothing else names a model. It is
 // threaded from the command that started the launch so the launch names the way
 // it asks, rather than reaching for a package variable.
-func launch(name string, extraArgs []string, cfg *config.Config, ask launcher.Asking) error {
+func launch(name string, extraArgs []string, cfg *config.Config, profileName string, ask launcher.Asking) error {
 	spec, err := registry.LookupIntegrationSpec(name)
 	if err != nil {
 		return fmt.Errorf("%w\nRun `prizmal` to see available integrations", err)
@@ -877,7 +958,8 @@ func launch(name string, extraArgs []string, cfg *config.Config, ask launcher.As
 		}
 	}
 	extraArgs = dropSeparators(extraArgs)
-	if extraArgs, err = withConfiguredArgs(cfg, spec.Name, extraArgs); err != nil {
+	settings := cfg.Settings(profileName)
+	if extraArgs, err = withConfiguredArgs(settings, spec.Name, extraArgs); err != nil {
 		return err
 	}
 
@@ -887,7 +969,7 @@ func launch(name string, extraArgs []string, cfg *config.Config, ask launcher.As
 	// never asks, and a launch with no model stops with the names it can use.
 	headless := launcher.RunsHeadless(runner, extraArgs)
 	vocab := launcher.HarnessVocabulary(runner)
-	choice, err := resolveLaunchChoice(cfg, harnessModel, ask, headless, vocab)
+	choice, err := resolveLaunchChoice(cfg, profileName, harnessModel, ask, headless, vocab)
 	if err != nil {
 		return err
 	}

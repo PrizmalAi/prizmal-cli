@@ -69,6 +69,13 @@ type Config struct {
 	// Harnesses holds per-harness settings, keyed by the integration name
 	// typed after `prizmal` (claude, codex, ...).
 	Harnesses map[string]HarnessConfig `json:"harnesses,omitempty"`
+	// ActiveProfile names the profile a bare command runs. Absent means the
+	// default profile, whose settings are this struct's own.
+	ActiveProfile string `json:"active_profile,omitempty"`
+	// Profiles holds the named profiles, keyed by name. Each one names its own
+	// Switch and holds one credential, and nothing in it is inherited from the
+	// default profile.
+	Profiles map[string]Profile `json:"profiles,omitempty"`
 
 	// unknown holds the file's top-level members that this struct does not
 	// declare, keyed by name. Save writes them back value-for-value, so a
@@ -269,6 +276,14 @@ func load(p string) (*Config, error) {
 	}
 	c.unknown = collectUnknownKeys(data)
 	warnUnknown(p, c.unknown)
+	if _, reserved := c.Profiles[DefaultProfileName]; reserved {
+		// The id starts with NUL, which an unknown member's id (path, NUL, key)
+		// cannot, so a file that happens to hold a key named reserved-profile
+		// does not swallow this warning.
+		warnOnce("\x00reserved-profile\x00"+p,
+			"warning: %s holds a profile named %q; that name is reserved for the top level, so the entry is ignored\n",
+			p, DefaultProfileName)
+	}
 	return &c, nil
 }
 
@@ -284,24 +299,11 @@ var retiredKeys = map[string]struct{}{"app_url": {}}
 // edit, a teammate's addition) does not delete it. It is unexported, so
 // it never appears in the marshalled output; load fills it.
 func collectUnknownKeys(data []byte) map[string]json.RawMessage {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(data, &raw); err != nil || len(raw) == 0 {
-		return nil
-	}
 	declared := declaredJSONKeys()
-	unknown := make(map[string]json.RawMessage)
-	for key, val := range raw {
-		if _, retired := retiredKeys[key]; retired {
-			continue
-		}
-		if _, ok := declared[key]; !ok {
-			unknown[key] = val
-		}
+	for key := range retiredKeys {
+		declared[key] = struct{}{}
 	}
-	if len(unknown) == 0 {
-		return nil
-	}
-	return unknown
+	return unknownMembers(data, declared)
 }
 
 // warnedUnknown remembers the unknown members already reported in this
@@ -311,6 +313,19 @@ var (
 	warnedMu      sync.Mutex
 	warnedUnknown = map[string]struct{}{}
 )
+
+// warnOnce prints a warning the first time this process sees its id, so a
+// command that loads the file and then updates it says each thing once.
+func warnOnce(id, format string, args ...any) {
+	warnedMu.Lock()
+	_, seen := warnedUnknown[id]
+	warnedUnknown[id] = struct{}{}
+	warnedMu.Unlock()
+	if seen {
+		return
+	}
+	fmt.Fprintf(os.Stderr, format, args...)
+}
 
 // warnUnknown prints one warning per unknown member, in name order.
 func warnUnknown(path string, unknown map[string]json.RawMessage) {
@@ -323,15 +338,7 @@ func warnUnknown(path string, unknown map[string]json.RawMessage) {
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		id := path + "\x00" + key
-		warnedMu.Lock()
-		_, seen := warnedUnknown[id]
-		warnedUnknown[id] = struct{}{}
-		warnedMu.Unlock()
-		if seen {
-			continue
-		}
-		fmt.Fprintf(os.Stderr, "warning: ignoring unrecognized option %q in %s; it is kept in the file\n", key, path)
+		warnOnce(path+"\x00"+key, "warning: ignoring unrecognized option %q in %s; it is kept in the file\n", key, path)
 	}
 }
 
@@ -339,7 +346,11 @@ func warnUnknown(path string, unknown map[string]json.RawMessage) {
 // its tags so a field added later is recognized without a second list to keep
 // in step.
 func declaredJSONKeys() map[string]struct{} {
-	t := reflect.TypeOf(Config{})
+	return declaredKeys(reflect.TypeOf(Config{}))
+}
+
+// declaredKeys returns the JSON names t declares.
+func declaredKeys(t reflect.Type) map[string]struct{} {
 	keys := make(map[string]struct{}, t.NumField())
 	for i := 0; i < t.NumField(); i++ {
 		name, _, _ := strings.Cut(t.Field(i).Tag.Get("json"), ",")

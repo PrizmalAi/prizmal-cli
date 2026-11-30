@@ -51,16 +51,16 @@ func checkForUpdate() error {
 }
 
 // updateSwitch is the Switch the check asks which release this install may be
-// offered, and the credential it sends. The check runs before the launch loads
-// its config, so this resolves the URL the way the launch will: the flag, then
-// $PRIZMAL_SWITCH_URL, then the config file, then the default. It never prompts
-// and never fails the launch.
+// offered, and the credential it sends. The check runs after the profile
+// selection, so this resolves the URL the way the launch will: the flag, then
+// $PRIZMAL_SWITCH_URL, then the selected profile's base_url, then the default.
+// It never prompts and never fails the launch.
 //
-// The credential is the device token this machine mints from its device key,
-// else a switch key from the flag, the environment or the config file. It is
-// looked up only when the check is due, so a day's second launch reads neither
-// a config command nor the Switch. With neither a device nor a key, the check
-// asks as an anonymous caller.
+// The credential is the device token this machine mints from its device key
+// for the default profile, else a switch key from the flag, the environment or
+// the selected profile. It is looked up only when the check is due, so a day's
+// second launch reads neither a config command nor the Switch. With neither a
+// device nor a key, the check asks as an anonymous caller.
 func updateSwitch() update.Switch {
 	// The launch sets the same URL moments later, so setting it here changes
 	// nothing it reads. The check asks the Switch itself, so it reads the
@@ -70,8 +70,8 @@ func updateSwitch() update.Switch {
 	if err != nil {
 		cfg = nil
 	}
-	if cfg != nil && cfg.BaseURL != "" {
-		envconfig.SetConfigBaseURL(cfg.BaseURL)
+	if settings := cfg.Settings(envconfig.Profile()); settings.BaseURL != "" {
+		envconfig.SetConfigBaseURL(settings.BaseURL)
 	}
 	base := envconfig.UpstreamBaseURL()
 	return update.Switch{
@@ -84,17 +84,24 @@ func updateSwitch() update.Switch {
 
 // updateCredential returns the credential for the update check, or "" for none.
 //
-// It follows a launch. A machine with a device key signs in as that device, and
-// the device token outranks every switch key, so the switch key never leaves a
-// machine whose device can speak for it. A device that cannot refresh leaves the
-// switch key in place, as a launch falls back to it.
+// It follows a launch. For the default profile, a machine with a device key
+// signs in as that device, and the device token outranks every switch key, so
+// the switch key never leaves a machine whose device can speak for it. A device
+// that cannot refresh leaves the switch key in place, as a launch falls back to
+// it. A named profile never sends the machine's device token: the token belongs
+// to another Switch, and the check asks this profile's Switch.
 //
 // It reads each switch key source itself and never calls envconfig.APIKey. That
 // function answers a device-mode or loopback-relay placeholder first, and a
 // placeholder is not a credential the Switch accepts.
 func updateCredential(cfg *config.Config, base string) string {
-	if token := updateDeviceToken(base); token != "" {
-		return token
+	// An unselected process runs the default profile, so the empty name takes
+	// the default chain too; the check must not fall through to an anonymous
+	// request on a machine configured only with the top level.
+	if profile := envconfig.Profile(); profile == "" || profile == config.DefaultProfileName {
+		if token := updateDeviceToken(base); token != "" {
+			return token
+		}
 	}
 	if key := strings.TrimSpace(apiKey); key != "" {
 		return key
@@ -102,9 +109,9 @@ func updateCredential(cfg *config.Config, base string) string {
 	if key := envconfig.EnvAPIKey(); key != "" {
 		return key
 	}
-	if cfg != nil && cfg.APIKey != nil {
-		if key, err := cfg.APIKey.Resolve(); err == nil && strings.TrimSpace(key) != "" {
-			return key
+	if key := cfg.Settings(envconfig.Profile()).APIKey; key != nil {
+		if v, err := key.Resolve(); err == nil && strings.TrimSpace(v) != "" {
+			return v
 		}
 	}
 	return ""

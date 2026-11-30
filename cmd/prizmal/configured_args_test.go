@@ -13,7 +13,7 @@ func TestWithConfiguredArgs(t *testing.T) {
 		"claude": {Args: "--allow-dangerously-skip-permissions --effort high"},
 	}}
 
-	got, err := withConfiguredArgs(cfg, "claude", []string{"--effort", "low"})
+	got, err := withConfiguredArgs(cfg.Settings(config.DefaultProfileName), "claude", []string{"--effort", "low"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,13 +22,13 @@ func TestWithConfiguredArgs(t *testing.T) {
 	}
 
 	// Another harness's section never reaches this one.
-	got, err = withConfiguredArgs(cfg, "codex", []string{"exec"})
+	got, err = withConfiguredArgs(cfg.Settings(config.DefaultProfileName), "codex", []string{"exec"})
 	if err != nil || !slices.Equal(got, []string{"exec"}) {
 		t.Fatalf("codex got %q, %v", got, err)
 	}
 
 	// No config file at all leaves the arguments alone.
-	got, err = withConfiguredArgs(nil, "claude", []string{"-p"})
+	got, err = withConfiguredArgs(config.Settings{}, "claude", []string{"-p"})
 	if err != nil || !slices.Equal(got, []string{"-p"}) {
 		t.Fatalf("nil config got %q, %v", got, err)
 	}
@@ -36,7 +36,7 @@ func TestWithConfiguredArgs(t *testing.T) {
 
 func TestWithConfiguredArgsNamesABadString(t *testing.T) {
 	cfg := &config.Config{Harnesses: map[string]config.HarnessConfig{"claude": {Args: `--x "open`}}}
-	_, err := withConfiguredArgs(cfg, "claude", nil)
+	_, err := withConfiguredArgs(cfg.Settings(config.DefaultProfileName), "claude", nil)
 	if err == nil || !strings.Contains(err.Error(), "harnesses.claude.args") {
 		t.Fatalf("err = %v, want one naming harnesses.claude.args", err)
 	}

@@ -19,23 +19,31 @@ const (
 	// KeyEnvVar is the environment variable for the provider API key.
 	KeyEnvVar = "PRIZMAL_SWITCH_KEY"
 
+	// ProfileEnvVar names the launcher profile a command runs. A launch also
+	// pins the profile it selected under this name in the harness
+	// environment, so the session's credential helper resolves the same
+	// profile after the operator switches the active one.
+	ProfileEnvVar = "PRIZMAL_PROFILE"
+
 	// DefaultURL is used when neither the flag, the environment, nor the
 	// config file is set. It points at the PrizmalSwitch production API.
 	DefaultURL = "https://api.prizmal.ai"
 )
 
 var (
-	mu          sync.RWMutex
-	override    string
-	configURL   string
-	keyOverride string
-	pastedKey   string
-	configKey   string
-	deviceToken string
-	deviceMode  bool
-	deviceLife  time.Duration
-	relayURL    string
-	relayKey    string
+	mu           sync.RWMutex
+	override     string
+	configURL    string
+	keyOverride  string
+	pastedKey    string
+	configKey    string
+	deviceToken  string
+	deviceMode   bool
+	deviceLife   time.Duration
+	relayURL     string
+	relayKey     string
+	profile      string
+	configSource = KeySourceConfig
 )
 
 // KeySource names where the provider API key came from. The names are printed
@@ -124,6 +132,23 @@ func ClearRelay() {
 	relayKey = ""
 }
 
+// SetProfile records the profile this command runs. It is read by every child
+// environment a launch builds, so the session's helper resolves the profile
+// the launch selected.
+func SetProfile(name string) {
+	mu.Lock()
+	defer mu.Unlock()
+	profile = strings.TrimSpace(name)
+}
+
+// Profile returns the profile this command runs, or "" before a command
+// selects one.
+func Profile() string {
+	mu.RLock()
+	defer mu.RUnlock()
+	return profile
+}
+
 // RelayMode reports whether harness-facing URL and key reads use the relay.
 func RelayMode() bool {
 	mu.RLock()
@@ -176,9 +201,20 @@ func SetPastedAPIKey(k string) {
 // below the --api-key flag and $PRIZMAL_SWITCH_KEY in precedence, the same
 // place the config file's base_url sits for the URL.
 func SetConfigAPIKey(k string) {
+	SetConfigAPIKeyFrom(k, KeySourceConfig)
+}
+
+// SetConfigAPIKeyFrom records the resolved api_key and names where it came
+// from, so a key a named profile holds is announced as that profile's rather
+// than as the file's.
+func SetConfigAPIKeyFrom(k string, source KeySource) {
 	mu.Lock()
 	defer mu.Unlock()
 	configKey = strings.TrimSpace(k)
+	if source == "" {
+		source = KeySourceConfig
+	}
+	configSource = source
 }
 
 // APIKey returns the configured provider API key. A loopback relay placeholder
@@ -198,6 +234,7 @@ func APIKeySource() KeySource {
 func resolveAPIKey() (string, KeySource) {
 	mu.RLock()
 	flag, pasted, cfg, devTok, dev := keyOverride, pastedKey, configKey, deviceToken, deviceMode
+	cfgSource := configSource
 	relay, relayActive := relayKey, relayURL != ""
 	mu.RUnlock()
 	if relayActive {
@@ -223,7 +260,7 @@ func resolveAPIKey() (string, KeySource) {
 		return v, KeySourceEnv
 	}
 	if cfg != "" {
-		return cfg, KeySourceConfig
+		return cfg, cfgSource
 	}
 	return "", KeySourceNone
 }
