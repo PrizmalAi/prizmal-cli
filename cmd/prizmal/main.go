@@ -159,16 +159,18 @@ Examples:
 			// Profile selection: --profile, then $PRIZMAL_PROFILE, then
 			// active_profile, then default. It runs before anything dials: a
 			// name the file does not hold stops the command instead of running
-			// it against another Switch.
-			profileName, err := config.SelectProfile(cfg, profile, os.Getenv(envconfig.ProfileEnvVar))
+			// it against another Switch. A restore writes only a harness
+			// configuration, so it selects nothing: a config the operator has to
+			// fix must not block the remedy.
+			profileName, err := selectedProfile(cfg, profile, restores)
 			if err != nil {
 				return err
 			}
 			envconfig.SetProfile(profileName)
-			if profileName != config.DefaultProfileName && cfg.Settings(profileName).BaseURL == "" {
-				return fmt.Errorf("profile %q names no Switch: set base_url in its entry in %s", profileName, config.PrizmalFileName)
-			}
 			if !restores {
+				if profileName != config.DefaultProfileName && cfg.Settings(profileName).BaseURL == "" {
+					return fmt.Errorf("profile %q names no Switch: set base_url in its entry in %s", profileName, config.PrizmalFileName)
+				}
 				if err := checkBaseURLSources(cfg, profileName, cmd.Flags().Changed("url"), url); err != nil {
 					return err
 				}
@@ -356,6 +358,17 @@ func configKeySource(profileName string) envconfig.KeySource {
 		return envconfig.KeySourceConfig
 	}
 	return envconfig.KeySource(fmt.Sprintf("profile %q in %s", profileName, config.PrizmalFileName))
+}
+
+// selectedProfile answers the profile a command runs. A restore writes only a
+// harness configuration and dials nothing, so it runs the default profile and
+// never reads the selection: a config the operator has to fix must not block
+// the run that fixes the harness.
+func selectedProfile(cfg *config.Config, flag string, restoring bool) (string, error) {
+	if restoring {
+		return config.DefaultProfileName, nil
+	}
+	return config.SelectProfile(cfg, flag, os.Getenv(envconfig.ProfileEnvVar))
 }
 
 // readConfig reads the config file, and answers a nil Config when there is
