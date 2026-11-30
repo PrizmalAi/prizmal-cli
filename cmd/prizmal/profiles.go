@@ -75,7 +75,7 @@ func cmdProfileList(_ *cobra.Command, _ []string) error {
 		if p.Active {
 			star = "*"
 		}
-		fmt.Fprintf(os.Stdout, "%s %-*s  %-*s  %s\n",
+		_, _ = fmt.Fprintf(os.Stdout, "%s %-*s  %-*s  %s\n",
 			star, nameWidth, p.Name, urlWidth, profileURL(p), profileCredential(p))
 	}
 	return nil
