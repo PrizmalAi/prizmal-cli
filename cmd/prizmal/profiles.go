@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/PrizmalAi/prizmal-cli/internal/config"
+	"github.com/PrizmalAi/prizmal-cli/internal/envconfig"
 	"github.com/spf13/cobra"
 )
 
@@ -56,16 +57,68 @@ an older CLI reads as it wrote it.`,
 	return []*cobra.Command{profileCmd}
 }
 
-// loginProfileRefusal refuses a login under a named profile. This build keeps
-// one device key and one token cache at ~/.prizmal, so a login there would
-// approve the default profile's key on another Switch and cache a token the
-// default profile's helper then hands to production. The per-profile device
-// directory and a login of its own arrive with the next change.
+// sealProfile keeps a named profile's credential and endpoint its own. A named
+// profile holds one credential and belongs to one Switch, so a flag that would
+// replace either is refused; the refusal names --profile default, which is the
+// profile the overrides belong to. The default profile keeps every override it
+// always had.
+//
+// $PRIZMAL_SWITCH_KEY is not a flag and is not refused: it is simply not read
+// while a named profile runs, and announceProfileSeal says so when the operator
+// has one exported. The variable is refused when it names another Switch,
+// because the endpoint decides which Switch would receive the profile's
+// credential.
+func sealProfile(profileName string, settings config.Settings, keySet, urlSet bool, flagURL string) error {
+	if profileName == config.DefaultProfileName {
+		return nil
+	}
+	if keySet {
+		return fmt.Errorf("profile %q reads only its own credential, so it refuses --api-key. Drop the flag, or pass --profile %s to launch with a key",
+			profileName, config.DefaultProfileName)
+	}
+	if settings.BaseURL == "" {
+		return fmt.Errorf("profile %q names no Switch, so the URL cannot be checked against it: set base_url in its entry", profileName)
+	}
+	if urlSet && !envconfig.SameBaseURL(flagURL, settings.BaseURL) {
+		return fmt.Errorf("profile %q belongs to %s, and --url names %s. Drop --url, or pass --profile %s to launch against another Switch",
+			profileName, settings.BaseURL, flagURL, config.DefaultProfileName)
+	}
+	if envURL := strings.TrimSpace(os.Getenv(envconfig.EnvVar)); envURL != "" && !envconfig.SameBaseURL(envURL, settings.BaseURL) {
+		return fmt.Errorf("profile %q belongs to %s, and $%s names %s. Unset the variable, or pass --profile %s to launch against another Switch",
+			profileName, settings.BaseURL, envconfig.EnvVar, envURL, config.DefaultProfileName)
+	}
+	return nil
+}
+
+// announceProfileSeal says, once, that a named profile does not read the
+// ambient switch key. Silence would leave the operator wondering why the key
+// they exported had no effect. It names the variable, never a value.
+func announceProfileSeal(profileName string) {
+	if profileName == config.DefaultProfileName || envconfig.EnvAPIKey() == "" {
+		return
+	}
+	_, _ = fmt.Fprintf(os.Stderr, "profile %q does not read $%s; it sends the credential its entry holds.\n",
+		profileName, envconfig.KeyEnvVar)
+}
+
+// profileDeviceLoginUnread names the state this build cannot serve: a profile's
+// device key belongs under profiles/<name>/, and only the default profile's key
+// at ~/.prizmal is read.
+func profileDeviceLoginUnread(profileName string) error {
+	return fmt.Errorf("profile %q holds a device login, and this build reads the device key only for the default profile at ~/.prizmal; a named profile's key belongs under ~/.prizmal/profiles/%s/",
+		profileName, profileName)
+}
+
+// loginProfileRefusal refuses a login under a named profile while this machine
+// keeps one device key, at ~/.prizmal for the default profile. A login there
+// would re-enroll the default's key at another Switch and replace the default's
+// cached token, which is a credential crossing in the opposite direction.
 func loginProfileRefusal(profileName string) error {
 	if profileName == config.DefaultProfileName {
 		return nil
 	}
-	return fmt.Errorf("prizmal login signs in the default profile, whose device key and token live at ~/.prizmal; a named profile's device login arrives with its own directory. Run prizmal profile use default to sign this machine in")
+	return fmt.Errorf("prizmal login enrolls the device key for the default profile at ~/.prizmal; a named profile's device key belongs under ~/.prizmal/profiles/%s/, which this build does not read. Run prizmal profile use default to sign in this machine again",
+		profileName)
 }
 
 // cmdProfileList prints the profiles the file holds. A machine with no file

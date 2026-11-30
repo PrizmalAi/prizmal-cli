@@ -141,3 +141,57 @@ func TestDeviceTokenLifetimeDefaultsToTenMinutesAndFollowsTheRefresh(t *testing.
 		t.Fatalf("lifetime = %v, want 5m0s", got)
 	}
 }
+
+func TestSameBaseURL(t *testing.T) {
+	cases := []struct {
+		a, b string
+		want bool
+	}{
+		{"https://api.example.test", "https://api.example.test/", true},
+		{"https://API.example.test", "https://api.example.test", true},
+		{"https://api.example.test:443", "https://api.example.test", true},
+		{"http://api.example.test:80", "http://api.example.test", true},
+		{"https://api.example.test/v1", "https://api.example.test", false},
+		{"http://api.example.test", "https://api.example.test", false},
+		{"https://api.example.test", "https://api.example.test:8443", false},
+		{"", "https://api.example.test", false},
+		{"not a url", "not a url", false},
+	}
+	for _, tc := range cases {
+		if got := SameBaseURL(tc.a, tc.b); got != tc.want {
+			t.Errorf("SameBaseURL(%q, %q) = %v, want %v", tc.a, tc.b, got, tc.want)
+		}
+	}
+}
+
+// TestSealedProfileReadsOnlyItsOwnKey pins the seal: while a named profile
+// runs, the flag, a pasted key and $PRIZMAL_SWITCH_KEY are not read, and the
+// profile's stored key is the only credential.
+func TestSealedProfileReadsOnlyItsOwnKey(t *testing.T) {
+	SetSealed(false)
+	SetDeviceMode(false)
+	t.Cleanup(func() {
+		SetSealed(false)
+		SetConfigAPIKey("")
+		SetAPIKey("")
+	})
+	t.Setenv(KeyEnvVar, "sk-from-the-shell")
+	SetAPIKey("sk-from-the-flag")
+	SetConfigAPIKeyFrom("sk-from-the-profile", KeySource(`profile "staging" in config.json`))
+	SetSealed(true)
+
+	if got := APIKey(); got != "sk-from-the-profile" {
+		t.Fatalf("APIKey = %q, want the profile's key", got)
+	}
+	if got := string(APIKeySource()); got != `profile "staging" in config.json` {
+		t.Fatalf("APIKeySource = %q", got)
+	}
+
+	SetConfigAPIKeyFrom("", KeySource(`profile "staging" in config.json`))
+	if got := APIKey(); got != "" {
+		t.Fatalf("APIKey = %q with no stored key, want nothing", got)
+	}
+	if got := string(APIKeySource()); got != string(KeySourceNone) {
+		t.Fatalf("APIKeySource = %q, want none", got)
+	}
+}
