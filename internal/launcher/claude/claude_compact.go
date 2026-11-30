@@ -26,13 +26,24 @@ import (
 // name is not in Claude Code's catalogue, and the session resolves to 200k
 // while its --model flag says 1M.
 //
-// Measured on Claude Code 2.1.322 against a stub Switch: a session recorded as
-// "premier" and resumed with --model 'premier[1m]' reported a 200000-token
-// window for premier, and 1000000 once CLAUDE_CODE_MAX_CONTEXT_TOKENS stated
-// it. CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000 alone left it at 200000. Claude
-// Code's own warning names the variable for this case: for a model its
-// catalogue lacks it says to append [1m] for 1M "or set
-// CLAUDE_CODE_MAX_CONTEXT_TOKENS to its real window".
+// A launch's own modelPicker rows and modelOverrides do map that bare name
+// when they carry it: Claude Code matches a row or an override value with the
+// [1m] suffix removed, and the row's behavesAs supplies the window. Measured:
+// a resumed "premier" with a row for "premier[1m]" and a fable behavesAs ran
+// at 1M, and the same row without behavesAs ran at 200k. The launches they do
+// not cover are the ones that matter here: a launch whose GET /v1/models
+// failed carries no rows and no overrides at all (a 5s timeout is enough), and
+// a name with no row for it is in the same position. Measured through the
+// launcher with the catalog route answering 500, a resumed "premier" ran at
+// 200000 and at 1000000 once this variable states the window.
+//
+// Measured on Claude Code 2.1.322 and 2.1.283 against a stub Switch, a session
+// recorded as "premier" and resumed with --model 'premier[1m]' reported a
+// 200000-token window for premier, and 1000000 once
+// CLAUDE_CODE_MAX_CONTEXT_TOKENS stated it. CLAUDE_CODE_AUTO_COMPACT_WINDOW
+// alone left it at 200000. Claude Code's own warning names the variable for
+// this case: for a model its catalogue lacks it says to append [1m] for 1M
+// "or set CLAUDE_CODE_MAX_CONTEXT_TOKENS to its real window".
 
 // claudeMaxContextWindowEnv names the variable that states a model's window
 // itself.
@@ -46,11 +57,13 @@ const claudeMaxContextWindowEnv = "CLAUDE_CODE_MAX_CONTEXT_TOKENS"
 const claudeCompactWindowEnv = "CLAUDE_CODE_AUTO_COMPACT_WINDOW"
 
 // claudeWindow is the window the launch states, for every model it can route
-// to, in both variables. It is stated, not learned: GET /v1/models carries no
-// context length for any entry (launch.SwitchCatalogEntry reads id,
-// input_modalities, tier and description), so nothing in the tree can learn the
-// real one, and every model the Switch serves today has the 1M window the [1m]
-// suffix already claims.
+// to, in both variables. It is stated, not learned: the catalog entry the CLI
+// parses carries no context length for any entry (launch.SwitchCatalogEntry
+// reads id, input_modalities, tier and description), so nothing in the tree can
+// learn the real one, and every model the Switch serves today has the 1M window
+// the [1m] suffix already claims. Claude Code takes a window the gateway
+// declares ahead of this variable, so a Switch entry that declares one still
+// wins.
 //
 // Claude Code then compacts at its own threshold, 13000 tokens under the
 // window less the 20000-token output budget, which is 967000 counted tokens

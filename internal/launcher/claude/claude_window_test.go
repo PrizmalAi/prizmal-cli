@@ -35,7 +35,10 @@ func stateTheContextWindow(t *testing.T) map[string]string {
 
 // A launch states the window in both variables, so a session budgets the
 // Switch's window whichever name Claude Code resolves it from: the flag's, a
-// picker row's, or the bare name a resumed transcript carries.
+// picker row's, or the bare name a resumed transcript carries. Nil rows is the
+// shape of a launch whose catalog fetch failed, which carries no picker rows
+// and no overrides to map a resumed name, and is the shape a 200k window was
+// seen on.
 func TestClaudeChildEnvStatesTheContextWindowItself(t *testing.T) {
 	resetAPIKey(t)
 	for _, name := range []string{claudeMaxContextWindowEnv, claudeCompactWindowEnv} {
