@@ -330,16 +330,10 @@ func (c *Config) checkProfileName(name string) error {
 	return nil
 }
 
-// noSuchProfile names the profiles the file does hold.
+// noSuchProfile names the profiles the file does hold. It reads the same names
+// the listing does, so a reserved entry under the default name is not repeated.
 func noSuchProfile(c *Config, name string) error {
-	names := []string{DefaultProfileName}
-	if c != nil {
-		for p := range c.Profiles {
-			names = append(names, p)
-		}
-		sort.Strings(names[1:])
-	}
-	return fmt.Errorf("no profile %q in %s; it holds: %s", name, PrizmalFileName, strings.Join(names, ", "))
+	return fmt.Errorf("no profile %q in %s; it holds: %s", name, PrizmalFileName, strings.Join(c.ProfileNames(), ", "))
 }
 
 // declaredProfileKeys returns the JSON names Profile declares.

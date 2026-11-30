@@ -376,3 +376,33 @@ func TestAReservedDefaultEntryIsListedOnceAndIgnored(t *testing.T) {
 		t.Fatalf("the loader did not say the reserved entry is ignored: %q", out)
 	}
 }
+
+// TestNoSuchProfileListsTheReservedNameOnce pins the refusal's list: it reads
+// the same names the listing does, so a file holding a reserved default entry
+// does not make the message say "default, default".
+func TestNoSuchProfileListsTheReservedNameOnce(t *testing.T) {
+	useTempHome(t)
+	p, err := Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw(t, p, `{"version":1,"profiles":{"default":{"base_url":"https://api.example.test"},"staging":{"base_url":"https://api.staging.prizmal.ai","device_login":true}}}`)
+
+	var cfg *Config
+	captureStderr(t, func() { cfg, err = Load() })
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = SelectProfile(cfg, "nope", "")
+	if err == nil {
+		t.Fatal("SelectProfile accepted a name the file does not hold")
+	}
+	if strings.Count(err.Error(), "default") != 1 {
+		t.Fatalf("refusal lists the reserved name more than once: %v", err)
+	}
+	for _, want := range []string{"default", "staging"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("refusal does not name %q: %v", want, err)
+		}
+	}
+}
