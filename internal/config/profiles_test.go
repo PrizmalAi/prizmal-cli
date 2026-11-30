@@ -429,3 +429,53 @@ func TestTheReservedWarningSurvivesAnUnknownKeyNamedLikeIt(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateDeviceProfile(t *testing.T) {
+	cfg := &Config{}
+	if err := cfg.CreateDeviceProfile("staging", "https://api.staging.prizmal.ai"); err != nil {
+		t.Fatal(err)
+	}
+	p, ok := cfg.Profiles["staging"]
+	if !ok || !p.DeviceLogin || p.BaseURL != "https://api.staging.prizmal.ai" {
+		t.Fatalf("created profile = %+v", p)
+	}
+	if err := cfg.CreateDeviceProfile("staging", "https://api.staging.prizmal.ai"); err == nil {
+		t.Fatal("CreateDeviceProfile replaced an existing profile")
+	}
+	if err := cfg.CreateDeviceProfile("Sandbox", "https://api.example.test"); err == nil {
+		t.Fatal("CreateDeviceProfile accepted an invalid name")
+	}
+	if err := cfg.CreateDeviceProfile("sandbox", ""); err == nil {
+		t.Fatal("CreateDeviceProfile accepted a profile with no Switch")
+	}
+	if err := cfg.CreateDeviceProfile(DefaultProfileName, "https://api.example.test"); err == nil {
+		t.Fatal("CreateDeviceProfile accepted the default profile")
+	}
+}
+
+func TestRemoveProfile(t *testing.T) {
+	cfg := fileWithProfiles()
+	if err := cfg.RemoveProfile("sandbox"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cfg.Profiles["sandbox"]; ok {
+		t.Fatal("RemoveProfile kept the profile")
+	}
+	if err := cfg.RemoveProfile("sandbox"); err == nil {
+		t.Fatal("RemoveProfile removed a profile that was already gone")
+	}
+	if err := cfg.RemoveProfile(DefaultProfileName); err == nil {
+		t.Fatal("RemoveProfile removed the default profile")
+	}
+}
+
+// TestSettingsAnEmptyNameIsTheDefaultProfile pins the rule a process that has
+// not selected a profile relies on: no selection means the default profile, the
+// same one SelectProfile answers.
+func TestSettingsAnEmptyNameIsTheDefaultProfile(t *testing.T) {
+	cfg := fileWithProfiles()
+	got, want := cfg.Settings(""), cfg.Settings(DefaultProfileName)
+	if got.BaseURL != want.BaseURL || got.DefaultModel != want.DefaultModel || got.APIKey != want.APIKey {
+		t.Fatalf("Settings(\"\") = %+v, want the default profile %+v", got, want)
+	}
+}

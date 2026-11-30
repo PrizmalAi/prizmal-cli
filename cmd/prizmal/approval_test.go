@@ -77,7 +77,7 @@ func TestOldConfigFileWithAppURLStillLoadsAndIsIgnored(t *testing.T) {
 		"version": 1, "base_url": "https://api.example.invalid", "app_url": "https://stale.example.invalid",
 	})
 
-	if _, err := applyURLPrecedence("", "", false); err != nil {
+	if _, err := applyURLPrecedence("", "", "", false); err != nil {
 		t.Fatalf("applyURLPrecedence: %v", err)
 	}
 	cfg, err := config.Load()

@@ -1,6 +1,6 @@
 # The profile model
 
-`Profiles.tla` checks the design in [../profiles.md](../profiles.md) with [everystate](https://github.com/elecnix/everystate), a TLA+ model checker that keeps every state it has seen. The write path it describes is implemented (`config.Update`); the profile schema and the selection are landing now, and a change that alters a rule re-runs the configurations that cover it.
+`Profiles.tla` checks the design in [../profiles.md](../profiles.md) with [everystate](https://github.com/elecnix/everystate), a TLA+ model checker that keeps every state it has seen. The design is implemented: `config.Update` is the file's only writer, the schema and the selection live in `internal/config`, and each profile's device key and token cache sit under `profiles/<name>/`. A change that alters a rule re-runs the configurations that cover that rule.
 
 ## What the model has
 

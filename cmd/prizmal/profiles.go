@@ -3,10 +3,12 @@ package main
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/PrizmalAi/prizmal-cli/internal/config"
 	"github.com/PrizmalAi/prizmal-cli/internal/envconfig"
+	launcher "github.com/PrizmalAi/prizmal-cli/internal/launcher"
 	"github.com/spf13/cobra"
 )
 
@@ -53,8 +55,145 @@ an older CLI reads as it wrote it.`,
 		Args: cobra.ExactArgs(1),
 		RunE: cmdProfileUse,
 	}
-	profileCmd.AddCommand(list, use)
+	remove := &cobra.Command{
+		Use:   "remove NAME",
+		Short: "Delete a named profile from the config file",
+		Long: `Delete NAME's entry from ~/.prizmal/config.json. The device key and token
+cache the profile enrolled stay where they are, under
+~/.prizmal/profiles/NAME/, and their path is printed: deleting an enrolled
+credential is the operator's call. The default profile and the active profile
+cannot be removed.`,
+		Args: cobra.ExactArgs(1),
+		RunE: cmdProfileRemove,
+	}
+	profileCmd.AddCommand(list, use, remove)
 	return []*cobra.Command{profileCmd}
+}
+
+// ensureLoginProfile resolves the profile a login runs for, and creates a named
+// profile that --profile names and the file does not hold. A login enrolls a
+// device key, so a profile it creates is a device login and needs the Switch it
+// belongs to: --url or $PRIZMAL_SWITCH_URL names it, and the default host is
+// never assumed for a name the operator typed. $PRIZMAL_PROFILE and
+// active_profile must name a profile that exists; only the flag creates one.
+func ensureLoginProfile(flagProfile, flagURL string, flagURLSet bool) (string, error) {
+	name := strings.TrimSpace(flagProfile)
+	if name == "" {
+		cfg, err := readConfig()
+		if err != nil {
+			return "", err
+		}
+		return config.SelectProfile(cfg, "", os.Getenv(envconfig.ProfileEnvVar))
+	}
+	if err := config.CheckProfileName(name); err != nil {
+		return "", err
+	}
+	if name == config.DefaultProfileName {
+		return name, nil
+	}
+	cfg, err := readConfig()
+	if err != nil {
+		return "", err
+	}
+	if cfg != nil {
+		if _, ok := cfg.Profiles[name]; ok {
+			return name, nil
+		}
+	}
+
+	source := envconfig.URLSourceEnv
+	base := strings.TrimSpace(os.Getenv(envconfig.EnvVar))
+	if flagURLSet {
+		source = envconfig.URLSourceFlag
+		base = strings.TrimSpace(flagURL)
+	}
+	if base == "" {
+		return "", fmt.Errorf("profile %q does not exist; a new profile needs the Switch it belongs to, so pass --url or set $%s",
+			name, envconfig.EnvVar)
+	}
+	if err := envconfig.CheckBaseURL(source, base); err != nil {
+		return "", err
+	}
+	if _, err := config.Update(func(c *config.Config, _ bool) error {
+		if _, ok := c.Profiles[name]; ok {
+			return nil // another login created it in the meantime
+		}
+		return c.CreateDeviceProfile(name, base)
+	}); err != nil {
+		return "", err
+	}
+	_, _ = fmt.Fprintf(os.Stderr, "%sCreated profile %q for %s.%s\n", launcher.AnsiGreen, name, base, launcher.AnsiReset)
+	return name, nil
+}
+
+// loginKindRefusal refuses to add a device login to a profile that already
+// holds a switch key: a profile holds one credential kind, and replacing that
+// kind is an edit to the file, not a side effect of a login.
+func loginKindRefusal(profileName string) error {
+	if profileName == config.DefaultProfileName {
+		return nil
+	}
+	cfg, err := readConfig()
+	if err != nil {
+		return err
+	}
+	if cfg.Settings(profileName).APIKey != nil {
+		return fmt.Errorf("profile %q holds a switch key, and a profile holds one credential kind; remove api_key from its entry to sign it in with a device, or run prizmal profile use default to sign this machine in",
+			profileName)
+	}
+	return nil
+}
+
+// cmdProfileRemove deletes a named profile's entry and leaves its device files
+// where they are, naming the directory so the operator can decide what to do
+// with an enrolled credential.
+func cmdProfileRemove(_ *cobra.Command, args []string) error {
+	name := strings.TrimSpace(args[0])
+	if err := config.CheckProfileName(name); err != nil {
+		return err
+	}
+	if name == config.DefaultProfileName {
+		return fmt.Errorf("the default profile is the file's top level and cannot be removed")
+	}
+	cfg, err := readConfig()
+	if err != nil {
+		return err
+	}
+	if cfg == nil {
+		return fmt.Errorf("no configuration at ~/%s/%s; there is no profile %q", config.PrizmalDir, config.PrizmalFileName, name)
+	}
+	if cfg.ActiveProfile == name {
+		return fmt.Errorf("profile %q is active; switch to another profile with prizmal profile use default before removing it", name)
+	}
+	if _, err := config.Update(func(c *config.Config, _ bool) error {
+		return c.RemoveProfile(name)
+	}); err != nil {
+		return err
+	}
+
+	dir, err := profileDeviceDir(name)
+	if err == nil {
+		if _, statErr := os.Stat(dir); statErr == nil {
+			_, _ = fmt.Fprintf(os.Stderr, "Removed profile %q. Its device files remain in %s.\n", name, dir)
+			return nil
+		}
+	}
+	_, _ = fmt.Fprintf(os.Stderr, "Removed profile %q.\n", name)
+	return nil
+}
+
+// profileDeviceDir is the directory a named profile's device credential lives
+// in, resolved from the config file's location.
+func profileDeviceDir(name string) (string, error) {
+	rel, err := config.ProfileDeviceDir(name)
+	if err != nil {
+		return "", err
+	}
+	p, err := config.Path()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(filepath.Dir(p), rel), nil
 }
 
 // sealProfile keeps a named profile's credential and endpoint its own. A named
@@ -69,7 +208,7 @@ an older CLI reads as it wrote it.`,
 // because the endpoint decides which Switch would receive the profile's
 // credential.
 func sealProfile(profileName string, settings config.Settings, keySet, urlSet bool, flagURL string) error {
-	if profileName == config.DefaultProfileName {
+	if profileName == "" || profileName == config.DefaultProfileName {
 		return nil
 	}
 	if keySet {
@@ -94,31 +233,11 @@ func sealProfile(profileName string, settings config.Settings, keySet, urlSet bo
 // ambient switch key. Silence would leave the operator wondering why the key
 // they exported had no effect. It names the variable, never a value.
 func announceProfileSeal(profileName string) {
-	if profileName == config.DefaultProfileName || envconfig.EnvAPIKey() == "" {
+	if profileName == "" || profileName == config.DefaultProfileName || envconfig.EnvAPIKey() == "" {
 		return
 	}
 	_, _ = fmt.Fprintf(os.Stderr, "profile %q does not read $%s; it sends the credential its entry holds.\n",
 		profileName, envconfig.KeyEnvVar)
-}
-
-// profileDeviceLoginUnread names the state this build cannot serve: a profile's
-// device key belongs under profiles/<name>/, and only the default profile's key
-// at ~/.prizmal is read.
-func profileDeviceLoginUnread(profileName string) error {
-	return fmt.Errorf("profile %q holds a device login, and this build reads the device key only for the default profile at ~/.prizmal; a named profile's key belongs under ~/.prizmal/profiles/%s/",
-		profileName, profileName)
-}
-
-// loginProfileRefusal refuses a login under a named profile while this machine
-// keeps one device key, at ~/.prizmal for the default profile. A login there
-// would re-enroll the default's key at another Switch and replace the default's
-// cached token, which is a credential crossing in the opposite direction.
-func loginProfileRefusal(profileName string) error {
-	if profileName == config.DefaultProfileName {
-		return nil
-	}
-	return fmt.Errorf("prizmal login enrolls the device key for the default profile at ~/.prizmal; a named profile's device key belongs under ~/.prizmal/profiles/%s/, which this build does not read. Run prizmal profile use default to sign in this machine again",
-		profileName)
 }
 
 // cmdProfileList prints the profiles the file holds. A machine with no file

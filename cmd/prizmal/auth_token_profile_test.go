@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/PrizmalAi/prizmal-cli/internal/config"
+	"github.com/PrizmalAi/prizmal-cli/internal/device"
 	"github.com/PrizmalAi/prizmal-cli/internal/envconfig"
 	"github.com/PrizmalAi/prizmal-cli/internal/stubserver"
 	"github.com/spf13/cobra"
@@ -54,43 +55,52 @@ func TestAuthTokenForAKeyProfilePrintsItsKeyAndSkipsTheDeviceKey(t *testing.T) {
 	}
 }
 
-// TestAuthTokenForADeviceProfileRefusesInsteadOfPrintingTheDefaultToken pins
-// the other half of the seal: a named profile whose credential is a device
-// login has no device key this build reads, so the helper refuses. It must not
-// fall through to the default profile's key, which would hand one Switch's
-// token to another.
-func TestAuthTokenForADeviceProfileRefusesInsteadOfPrintingTheDefaultToken(t *testing.T) {
+// TestAuthTokenForADeviceProfileUsesItsOwnKey pins the other half of the seal:
+// a named profile whose credential is a device login refreshes the key under
+// profiles/<name>/ and never the default profile's key, which belongs to
+// another Switch. The default key here is unreadable, so a helper that loaded
+// it would fail instead of printing.
+func TestAuthTokenForADeviceProfileUsesItsOwnKey(t *testing.T) {
 	home := useTempHome(t)
 	resetDeviceModeState(t)
 	srv := stubserver.NewWithDeviceApproval()
 	t.Cleanup(srv.Close)
 	envconfig.SetBaseURL(srv.URL)
-	t.Cleanup(func() { envconfig.SetBaseURL("") })
+	t.Cleanup(func() {
+		envconfig.SetBaseURL("")
+		device.SetProfile("")
+	})
 	plantConfig(t, `{"version":1,"active_profile":"staging","profiles":{"staging":{"base_url":"`+srv.URL+`","device_login":true}}}`)
-	writeDeviceKey(t, home) // the default profile's key, which must not be used
+
+	// The default profile's key cannot be read.
+	dir := filepath.Join(home, config.PrizmalDir)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "device.key"), []byte("not-a-seed"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// The staging profile's key is real.
+	key, err := device.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	profileDir := filepath.Join(dir, "profiles", "staging")
+	if err := os.MkdirAll(profileDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := key.WriteKeyFile(profileDir); err != nil {
+		t.Fatal(err)
+	}
 
 	out, err := captureStdout(t, func() error { return cmdAuthToken(authTokenCmd(t), nil) })
-	if err == nil {
-		t.Fatalf("auth token printed %q for a device profile this build cannot sign in", out)
+	if err != nil {
+		t.Fatalf("auth token under a device profile: %v", err)
 	}
-	if strings.TrimSpace(out) != "" {
-		t.Fatalf("auth token printed %q, want nothing", out)
+	if strings.TrimSpace(out) == "" {
+		t.Fatal("auth token printed nothing")
 	}
-}
-
-// TestLoginRefusesANamedProfile pins the crossing the helper already refuses: a
-// login under a named profile would approve the machine's one device key on
-// another Switch and cache its token where the default profile reuses it, so
-// the production Switch would receive a staging token.
-func TestLoginRefusesANamedProfile(t *testing.T) {
-	if err := loginProfileRefusal(config.DefaultProfileName); err != nil {
-		t.Fatalf("the default profile was refused a login: %v", err)
-	}
-	err := loginProfileRefusal("staging")
-	if err == nil {
-		t.Fatal("a login was allowed to approve the shared key on a named profile")
-	}
-	if !strings.Contains(err.Error(), "profile use default") {
-		t.Errorf("refusal does not name the way out: %v", err)
+	if _, err := os.Stat(filepath.Join(profileDir, "token.json")); err != nil {
+		t.Fatalf("the token is not in the profile's directory: %v", err)
 	}
 }

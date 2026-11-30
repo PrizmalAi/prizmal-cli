@@ -258,23 +258,23 @@ func resolveAPIKey() (string, KeySource) {
 	if relayActive {
 		return relay, KeySourceRelay
 	}
-	// A named profile's credential is the one its entry holds, and nothing
-	// else. The seal outranks device mode as well as the flag and the
-	// environment: a named profile's device login has a key of its own, and the
-	// machine's default device must never speak for it.
-	if sealed {
-		if cfg != "" {
-			return cfg, cfgSource
-		}
-		return "", KeySourceNone
-	}
 	// Device mode outranks every switch-key source. An enrolled device is the
 	// credential the tenant approved; a stale $PRIZMAL_SWITCH_KEY exported in
 	// the shell must not silently take its place and route the session under a
-	// key the operator forgot about.
+	// key the operator forgot about. A named profile's device mode is its own
+	// key, under profiles/<name>/, so the token it holds is that profile's.
 	if dev {
 		if devTok != "" {
 			return devTok, KeySourceDevice
+		}
+		return "", KeySourceNone
+	}
+	// A named profile without a device login reads the credential its entry
+	// holds, and nothing else: the flag and the environment were refused, so
+	// only the profile's own key can answer here.
+	if sealed {
+		if cfg != "" {
+			return cfg, cfgSource
 		}
 		return "", KeySourceNone
 	}

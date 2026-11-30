@@ -81,7 +81,7 @@ prizmal profile use staging          # make staging the active profile
 prizmal --profile staging claude     # staging, for this command only
 ```
 
-The default profile is the top level of `~/.prizmal/config.json`, so a machine that never adds one behaves exactly as it does now. A named profile lives under `profiles`, names its own `base_url`, and holds one credential, an `api_key` in the same plain, env or command form the default profile accepts. It also carries its own `default_model` and `harnesses`: nothing is inherited, so the same JSON that describes a machine today describes one profile.
+The default profile is the top level of `~/.prizmal/config.json`, so a machine that never adds one behaves exactly as it does now. A named profile lives under `profiles`, names its own `base_url`, and holds one credential: an `api_key` in the same plain, env or command form the default profile accepts, or `device_login` for a device key and token of its own. It also carries its own `default_model` and `harnesses`: nothing is inherited, so the same JSON that describes a machine today describes one profile.
 
 ```json
 {
@@ -99,6 +99,8 @@ The default profile is the top level of `~/.prizmal/config.json`, so a machine t
 }
 ```
 
+A profile whose entry is `device_login` keeps its key and token under `~/.prizmal/profiles/<name>/`, so each Switch has its own device identity and its own token cache. `prizmal login --profile staging --url https://api.staging.prizmal.ai` creates the profile when it does not exist and enrolls the device for that Switch. `prizmal profile remove NAME` deletes the entry and leaves the device files in place, printing their path: deleting an enrolled credential is your call.
+
 A named profile reads only its own credential. `--api-key` is refused and `$PRIZMAL_SWITCH_KEY` is not read while one runs, so a key exported for one deployment cannot authenticate a launch aimed at another. The `api_key` field's env form reads that variable and nothing else: when it is unset, the launch stops rather than falling back to another key. `--url` and `$PRIZMAL_SWITCH_URL` must name the profile's own `base_url`, and a value that names another Switch is refused with both URLs named. The default profile keeps every override, so `prizmal --profile default --url https://api.example.test claude` is how a launch reaches another Switch with them.
 
 A launch pins the profile it selected in the harness environment as `PRIZMAL_PROFILE`, so the credential helper it spawns resolves the same profile after you switch the active one. `prizmal profile use default` removes `active_profile`, because the default profile is what its absence means.
@@ -115,7 +117,9 @@ prizmal login
 
 `prizmal login` generates an ed25519 key pair at `~/.prizmal/device.key` (mode `0600`, in the `0700` directory), prints a URL and a fingerprint, opens your browser, and waits. On the consent page you confirm the fingerprint and pick a model. Then choose Allow. The CLI then polls until your tenant approves the device and stores the first device token in `~/.prizmal/token.json` (mode `0600`). There is no localhost listener, so this works over SSH: open the printed URL on any machine with a browser.
 
-Once your tenant approves a device, a launch uses it automatically. `prizmal claude` runs with an `apiKeyHelper` that refreshes the device token every few minutes, so a session keeps working across a laptop sleep and doesn't need a restart. `prizmal codex` does the same through a command-backed provider `auth`, and runs the helper again after a 401. A sign-in that a tenant's identity provider manages does not expire. Otherwise the device has a deadline, and `prizmal claude` and `prizmal codex` warn you under 24 hours before it. `prizmal login` again re-approves the same device key once the deadline passes. A launch in a terminal after the deadline shows the Sign in picker instead: sign in with your browser to re-approve the device and go on, paste a key, or use a switch key you already set. Without a terminal, the launch runs on a switch key with a warning, or stops when there is none. While the device is still approved it says so with the deadline, prints no link and exits 0, however little time is left. To push the deadline back before then, run `prizmal login --reapprove`. It prints the approval link even while the device is approved, and waits until the deadline has moved. A sign-in with no deadline has nothing to extend. A revoked device never works again. When `prizmal login` finds that its key was revoked, it asks whether to back the key up to a timestamped file next to it, then makes a new key and approves that. With no terminal, it backs the key up without asking and prints where it went.
+With profiles, each one keeps its own device key: `prizmal login --profile staging --url https://api.staging.prizmal.ai` writes `~/.prizmal/profiles/staging/device.key` and `token.json`, and a launch of that profile refreshes them. The default profile keeps `~/.prizmal/device.key`. `prizmal login` signs in the selected profile, which is the one `--profile`, `$PRIZMAL_PROFILE` or `active_profile` names.
+
+Once your tenant approves a device, a launch uses it automatically. `prizmal claude` runs with an `apiKeyHelper` that refreshes the device token every few minutes, so a session keeps working across a laptop sleep and doesn't need a restart. `prizmal codex` does the same through a command-backed provider `auth`, and runs the helper again after a 401. A sign-in that a tenant's identity provider manages does not expire. Otherwise the device has a deadline, and `prizmal claude` and `prizmal codex` warn you under 24 hours before it. `prizmal login` again re-approves the same device key once the deadline passes. A launch in a terminal after the deadline shows the Sign in picker instead: sign in with your browser to re-approve the device and go on, paste a key, or use a switch key you already set. A named profile's picker offers the browser alone, because the profile holds one credential kind and a pasted key would replace the device login it was launched with. Without a terminal, the launch runs on a switch key with a warning, or stops when there is none. While the device is still approved it says so with the deadline, prints no link and exits 0, however little time is left. To push the deadline back before then, run `prizmal login --reapprove`. It prints the approval link even while the device is approved, and waits until the deadline has moved. A sign-in with no deadline has nothing to extend. A revoked device never works again. When `prizmal login` finds that its key was revoked, it asks whether to back the key up to a timestamped file next to it, then makes a new key and approves that. With no terminal, it backs the key up without asking and prints where it went.
 
 A device token is a bearer credential that expires 10 minutes after issue, and the Switch binds it to one tenant. The private key never leaves the machine. The next refresh stops once the device is revoked, the tenant is disabled, or the member is set inactive.
 
@@ -154,7 +158,7 @@ using api key from: config file (~/.prizmal/config.json)
 
 The announcement prints the source only, never the key's value, a prefix of it, its length, or a hash.
 
-An enrolled device key takes precedence over both the config file and `$PRIZMAL_SWITCH_KEY` on the launches device login serves — `claude`, `pi`, `codex`, `opencode`, `cline`, `kilo`, `--list`, and a model pick — since it is the credential your tenant approved for this machine. `--api-key` and `--url` still win for one launch, so you can use a switch key on a device-signed machine.
+For the default profile, an enrolled device key takes precedence over both the config file and `$PRIZMAL_SWITCH_KEY` on the launches device login serves — `claude`, `pi`, `codex`, `opencode`, `cline`, `kilo`, `--list`, and a model pick — since it is the credential your tenant approved for this machine. `--api-key` and `--url` still win for one launch, so you can use a switch key on a device-signed machine. A named profile does not take this chain: it reads the credential its own entry names, which is its device key under `profiles/<name>/` or its `api_key`.
 
 `prizmal login` prints nothing on stdout. It signs in and exits. `prizmal auth token` is the internal helper command Claude Code, Pi and Codex run for a device token: it prints one token on stdout and nothing else, and you don't run it by hand.
 
@@ -196,6 +200,7 @@ A `codex` launch gives Codex its own system prompt. It reads the prompt of the i
 | `prizmal auth token` | Print one device token on stdout (the Claude Code `apiKeyHelper`; internal) |
 | `prizmal profile list` | Print the profiles in the config file, the active one starred |
 | `prizmal profile use NAME` | Make NAME the profile a bare command runs |
+| `prizmal profile remove NAME` | Delete a named profile's entry, leaving its device files in place |
 
 ## Usage
 

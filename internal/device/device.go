@@ -20,6 +20,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/PrizmalAi/prizmal-cli/internal/config"
@@ -302,13 +303,51 @@ func (ct *CachedToken) Save() error {
 	return ct.saveTo(dir)
 }
 
-// Dir returns the user's prizmal directory, the same directory the CLI's
-// config file lives in. It derives from config.Path so there is one definition
-// of where that directory is.
+// profile names the launcher profile this process reads and writes the device
+// credential for. The empty value is the default profile, whose files sit
+// beside the config file where they always have.
+var (
+	profileMu sync.RWMutex
+	profile   string
+)
+
+// SetProfile selects the launcher profile this process signs in and refreshes
+// for. It is set once, where the command selects its profile, and every read and
+// write of the device key and the token cache follows it.
+func SetProfile(name string) {
+	profileMu.Lock()
+	defer profileMu.Unlock()
+	profile = strings.TrimSpace(name)
+}
+
+// Profile returns the selected launcher profile, or "" before a command selects
+// one.
+func Profile() string {
+	profileMu.RLock()
+	defer profileMu.RUnlock()
+	return profile
+}
+
+// Dir returns the directory the selected profile's device credential lives in:
+// the config file's directory for the default profile, and profiles/<name>/
+// under it for a named one. One directory per profile is what keeps a token
+// minted by one Switch from being handed to another.
 func Dir() (string, error) {
 	p, err := config.Path()
 	if err != nil {
 		return "", err
 	}
-	return filepath.Dir(p), nil
+	base := filepath.Dir(p)
+	name := Profile()
+	if name == "" {
+		name = config.DefaultProfileName
+	}
+	rel, err := config.ProfileDeviceDir(name)
+	if err != nil {
+		return "", err
+	}
+	if rel == "" {
+		return base, nil
+	}
+	return filepath.Join(base, rel), nil
 }
