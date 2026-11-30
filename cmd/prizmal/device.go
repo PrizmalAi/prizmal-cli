@@ -314,6 +314,9 @@ func cmdLogin(cmd *cobra.Command, _ []string) error {
 	if err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url")); err != nil {
 		return err
 	}
+	if err := loginProfileRefusal(envconfig.Profile()); err != nil {
+		return err
+	}
 
 	reapprove, _ := cmd.Flags().GetBool("reapprove")
 

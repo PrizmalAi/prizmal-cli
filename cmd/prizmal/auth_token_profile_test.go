@@ -77,3 +77,20 @@ func TestAuthTokenForADeviceProfileRefusesInsteadOfPrintingTheDefaultToken(t *te
 		t.Fatalf("auth token printed %q, want nothing", out)
 	}
 }
+
+// TestLoginRefusesANamedProfile pins the crossing the helper already refuses: a
+// login under a named profile would approve the machine's one device key on
+// another Switch and cache its token where the default profile reuses it, so
+// the production Switch would receive a staging token.
+func TestLoginRefusesANamedProfile(t *testing.T) {
+	if err := loginProfileRefusal(config.DefaultProfileName); err != nil {
+		t.Fatalf("the default profile was refused a login: %v", err)
+	}
+	err := loginProfileRefusal("staging")
+	if err == nil {
+		t.Fatal("a login was allowed to approve the shared key on a named profile")
+	}
+	if !strings.Contains(err.Error(), "profile use default") {
+		t.Errorf("refusal does not name the way out: %v", err)
+	}
+}

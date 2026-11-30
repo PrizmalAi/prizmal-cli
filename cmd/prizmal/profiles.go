@@ -56,6 +56,18 @@ an older CLI reads as it wrote it.`,
 	return []*cobra.Command{profileCmd}
 }
 
+// loginProfileRefusal refuses a login under a named profile. This build keeps
+// one device key and one token cache at ~/.prizmal, so a login there would
+// approve the default profile's key on another Switch and cache a token the
+// default profile's helper then hands to production. The per-profile device
+// directory and a login of its own arrive with the next change.
+func loginProfileRefusal(profileName string) error {
+	if profileName == config.DefaultProfileName {
+		return nil
+	}
+	return fmt.Errorf("prizmal login signs in the default profile, whose device key and token live at ~/.prizmal; a named profile's device login arrives with its own directory. Run prizmal profile use default to sign this machine in")
+}
+
 // cmdProfileList prints the profiles the file holds. A machine with no file
 // lists the default profile alone: it exists as a selection even when nothing
 // has been written.
