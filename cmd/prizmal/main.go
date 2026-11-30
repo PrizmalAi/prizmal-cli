@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/PrizmalAi/prizmal-cli/internal/config"
+	"github.com/PrizmalAi/prizmal-cli/internal/device"
 	"github.com/PrizmalAi/prizmal-cli/internal/envconfig"
 	"github.com/PrizmalAi/prizmal-cli/internal/fileutil"
 	"github.com/spf13/cobra"
@@ -170,6 +171,7 @@ Examples:
 			}
 			envconfig.SetProfile(profileName)
 			envconfig.SetSealed(profileName != config.DefaultProfileName)
+			device.SetProfile(profileName)
 			if !restores {
 				if profileName != config.DefaultProfileName && cfg.Settings(profileName).BaseURL == "" {
 					return fmt.Errorf("profile %q names no Switch: set base_url in its entry in %s", profileName, config.PrizmalFileName)
@@ -273,9 +275,6 @@ Examples:
 			if !restores && (listFlag || pickFlag || len(args) > 0) {
 				announceProfileSeal(profileName)
 			}
-			if !restores && profileName != config.DefaultProfileName && settings.DeviceLogin && settings.APIKey == nil {
-				return profileDeviceLoginUnread(profileName)
-			}
 
 			// Device mode: an enrolled device key becomes the credential when
 			// its refresh succeeds, outranking a switch key from the
@@ -292,11 +291,13 @@ Examples:
 			// login entirely and runs on the key this block already resolved.
 			// A bare `prizmal` lists the integrations and must not refresh a
 			// token, or hit the network, to print a table.
-			// A named profile's device login needs a device key of its own,
-			// under profiles/<name>/, and this build keeps one key for the
-			// machine. Device mode therefore runs for the default profile
-			// only; a named profile resolves its stored api_key instead.
-			if profileName == config.DefaultProfileName && apiKey == "" && (listFlag || pickFlag || len(args) > 0) && deviceLoginApplies(listFlag, args) {
+			// Device mode runs for the default profile and for a named profile
+			// whose entry is a device login. Each reads the key in its own
+			// directory, so the default profile's device can never speak for
+			// another Switch. A named profile that stores an api_key reads
+			// that instead.
+			deviceLogin := profileName == config.DefaultProfileName || settings.DeviceLogin
+			if apiKey == "" && (listFlag || pickFlag || len(args) > 0) && deviceLoginApplies(listFlag, args) && deviceLogin {
 				if err := enterDeviceMode(); err != nil {
 					return err
 				}

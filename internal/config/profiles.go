@@ -318,14 +318,63 @@ func (c *Config) mutableProfile(name string) (Profile, error) {
 	return c.Profiles[name], nil
 }
 
-// checkProfileName refuses a name that cannot be a profile name and one the
-// file does not hold.
-func (c *Config) checkProfileName(name string) error {
+// CheckProfileName refuses a name that cannot be a profile name.
+func CheckProfileName(name string) error {
 	if !ValidProfileName(name) {
 		return fmt.Errorf("%q is not a profile name: use lowercase letters, digits and hyphens, at most %d characters", name, maxProfileNameLength)
 	}
+	return nil
+}
+
+// checkProfileName refuses a name that cannot be a profile name and one the
+// file does not hold.
+func (c *Config) checkProfileName(name string) error {
+	if err := CheckProfileName(name); err != nil {
+		return err
+	}
 	if !c.hasProfile(name) {
 		return noSuchProfile(c, name)
+	}
+	return nil
+}
+
+// CreateDeviceProfile adds a named profile whose credential is its own device
+// login, which is what a login enrolls. It needs the Switch the profile belongs
+// to, because the default host is never assumed for a name the operator typed.
+func (c *Config) CreateDeviceProfile(name, baseURL string) error {
+	if err := CheckProfileName(name); err != nil {
+		return err
+	}
+	if name == DefaultProfileName {
+		return fmt.Errorf("the default profile is the file's top level and is not created")
+	}
+	if c.hasProfile(name) {
+		return fmt.Errorf("profile %q already exists", name)
+	}
+	if strings.TrimSpace(baseURL) == "" {
+		return fmt.Errorf("a new profile needs the Switch it belongs to: set base_url for %q", name)
+	}
+	if c.Profiles == nil {
+		c.Profiles = map[string]Profile{}
+	}
+	c.Profiles[name] = Profile{BaseURL: baseURL, DeviceLogin: true}
+	return nil
+}
+
+// RemoveProfile deletes a named profile's entry. The device key and token cache
+// are left where they are: deleting an enrolled credential is the operator's
+// call, and a command that writes the config file does not reach the
+// filesystem of a credential.
+func (c *Config) RemoveProfile(name string) error {
+	if name == DefaultProfileName {
+		return fmt.Errorf("the default profile is the file's top level and cannot be removed")
+	}
+	if err := c.checkProfileName(name); err != nil {
+		return err
+	}
+	delete(c.Profiles, name)
+	if len(c.Profiles) == 0 {
+		c.Profiles = nil
 	}
 	return nil
 }

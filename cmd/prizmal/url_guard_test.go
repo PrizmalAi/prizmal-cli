@@ -147,7 +147,7 @@ func firstNonEmpty(first, second string) string {
 // URL themselves, and refuse a malformed --url the same way.
 func TestApplyURLPrecedenceRefusesMalformedFlag(t *testing.T) {
 	useTempHome(t)
-	_, err := applyURLPrecedence("http://", "", true)
+	_, err := applyURLPrecedence("", "http://", "", true)
 	if err == nil {
 		t.Fatal("applyURLPrecedence accepted a malformed --url")
 	}
@@ -156,7 +156,7 @@ func TestApplyURLPrecedenceRefusesMalformedFlag(t *testing.T) {
 	}
 	// A flag nobody set is not checked, so the environment and config file
 	// still decide the URL.
-	if _, err := applyURLPrecedence("", "", false); err != nil {
+	if _, err := applyURLPrecedence("", "", "", false); err != nil {
 		t.Fatalf("applyURLPrecedence with no --url = %v, want nil", err)
 	}
 }

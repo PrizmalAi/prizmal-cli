@@ -227,8 +227,13 @@ const currentKeyOption = "current"
 // launches on a key the operator did not choose.
 func signInAfterExpiry(pick menuPicker, read keyReader, browserSignIn func() error) (bool, error) {
 	fmt.Fprintf(os.Stderr, "%sThis device's sign-in expired.%s\n", launcher.AnsiYellow, launcher.AnsiReset)
+	// A named profile holds one credential kind. It reads no switch key, so a
+	// pasted key would replace the device login it was launched with; the only
+	// way back into the same enrollment is the browser.
 	options := firstRunSignInOptions()
-	if envconfig.APIKey() != "" {
+	if envconfig.Sealed() {
+		options = options[:1]
+	} else if envconfig.APIKey() != "" {
 		options = append(options, launcher.Option{
 			Label:       "Use the key already set",
 			Value:       currentKeyOption,
@@ -311,14 +316,20 @@ func loadCachedToken() *device.CachedToken {
 func cmdLogin(cmd *cobra.Command, _ []string) error {
 	flagURL, _ := cmd.Flags().GetString("url")
 	flagKey, _ := cmd.Flags().GetString("api-key")
-	profileName, err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url"))
+	flagProfile, _ := cmd.Flags().GetString("profile")
+	if _, err := ensureLoginProfile(flagProfile, flagURL, cmd.Flags().Changed("url")); err != nil {
+		return err
+	}
+	profileName, err := applyURLPrecedence(flagProfile, flagURL, flagKey, cmd.Flags().Changed("url"))
 	if err != nil {
 		return err
 	}
-	if err := loginProfileRefusal(profileName); err != nil {
-		return err
-	}
-	if err := loginProfileRefusal(envconfig.Profile()); err != nil {
+	device.SetProfile(profileName)
+
+	// A profile holds one credential kind. A login enrolls a device key, so a
+	// profile that names a switch key is refused rather than given a second
+	// kind behind the operator's back.
+	if err := loginKindRefusal(profileName); err != nil {
 		return err
 	}
 
@@ -384,7 +395,7 @@ func cmdLogin(cmd *cobra.Command, _ []string) error {
 func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 	flagURL, _ := cmd.Flags().GetString("url")
 	flagKey, _ := cmd.Flags().GetString("api-key")
-	if _, err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url")); err != nil {
+	if _, err := applyURLPrecedence("", flagURL, flagKey, cmd.Flags().Changed("url")); err != nil {
 		return err
 	}
 	profileName := envconfig.Profile()
@@ -409,10 +420,12 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 			_, _ = fmt.Fprintln(os.Stdout, resolved)
 			return nil
 		}
-		// A profile that names a device login has no key this build can read:
-		// the machine's one device key belongs to the default profile, and
-		// printing it here would hand one Switch's token to another.
-		return fmt.Errorf("profile %q holds a device login, and this build reads only the default profile's device key at ~/.prizmal; set api_key in the profile's entry or run prizmal profile use default", profileName)
+		if !cfg.Settings(profileName).DeviceLogin {
+			return fmt.Errorf("profile %q holds no credential; set api_key or device_login in its entry", profileName)
+		}
+		// A device login takes the device path below, which reads the key under
+		// this profile's directory and refreshes it against this profile's
+		// Switch.
 	}
 
 	key, err := device.LoadKey()
@@ -480,17 +493,18 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 // the default URL: signing in would otherwise approve a non-production device
 // on the production page, the exact wrong answer when the file's base_url was
 // unreadable.
-func applyURLPrecedence(flagURL, flagKey string, flagURLSet bool) (string, error) {
+func applyURLPrecedence(flagProfile, flagURL, flagKey string, flagURLSet bool) (string, error) {
 	cfg, err := readConfig()
 	if err != nil {
 		return "", fmt.Errorf("could not read the config file: %w", err)
 	}
-	profileName, err := config.SelectProfile(cfg, "", os.Getenv(envconfig.ProfileEnvVar))
+	profileName, err := config.SelectProfile(cfg, flagProfile, os.Getenv(envconfig.ProfileEnvVar))
 	if err != nil {
 		return "", err
 	}
 	envconfig.SetProfile(profileName)
 	envconfig.SetSealed(profileName != config.DefaultProfileName)
+	device.SetProfile(profileName)
 	settings := cfg.Settings(profileName)
 	if profileName != config.DefaultProfileName && settings.BaseURL == "" {
 		return "", fmt.Errorf("profile %q names no Switch: set base_url in its entry in %s", profileName, config.PrizmalFileName)
@@ -500,9 +514,6 @@ func applyURLPrecedence(flagURL, flagKey string, flagURLSet bool) (string, error
 	}
 	if err := sealProfile(profileName, settings, flagKey != "", flagURLSet, flagURL); err != nil {
 		return "", err
-	}
-	if profileName != config.DefaultProfileName && settings.DeviceLogin && settings.APIKey == nil {
-		return "", profileDeviceLoginUnread(profileName)
 	}
 	envconfig.SetBaseURL(flagURL)
 	envconfig.SetAPIKey(flagKey)
@@ -541,9 +552,15 @@ func deviceCommands() []*cobra.Command {
 		Short: "Approve this machine in your browser, so prizmal claude needs no key",
 		Long: `Sign in through your browser to approve this machine.
 
-prizmal generates an ed25519 device key in ~/.prizmal and prints a URL and a
-fingerprint. Open the URL, confirm the fingerprint matches, and allow. The CLI
-then polls until the approval lands and stores the first device token.
+prizmal generates an ed25519 device key in the selected profile's directory:
+~/.prizmal for the default profile, and ~/.prizmal/profiles/NAME/ for a named
+one. It prints a URL and a fingerprint. Open the URL, confirm the fingerprint
+matches, and allow. The CLI then polls until the approval lands and stores the
+first device token.
+
+--profile NAME signs the profile the flag names in, creating it when the file
+does not hold it; a new profile needs --url or $PRIZMAL_SWITCH_URL to name its
+Switch.
 
 There is no localhost listener, so this works over SSH: open the printed URL
 on any machine with a browser.
@@ -562,6 +579,7 @@ and approves that.`,
 		RunE:          cmdLogin,
 	}
 	login.Flags().Bool("reapprove", false, "approve again now, even while the device is still approved, to push its sign-in deadline back")
+	login.Flags().String("profile", "", "profile to sign in (or $"+envconfig.ProfileEnvVar+")")
 	login.Flags().String("url", "", "provider base URL (or $"+envconfig.EnvVar+")")
 	login.Flags().String("api-key", "", "provider API key (or $"+envconfig.KeyEnvVar+")")
 	auth := &cobra.Command{

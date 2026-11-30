@@ -242,7 +242,7 @@ func TestLoginRefusesUnreadableConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := applyURLPrecedence("", "", false); err == nil {
+	if _, err := applyURLPrecedence("", "", "", false); err == nil {
 		t.Fatal("applyURLPrecedence accepted a malformed config file")
 	}
 }
