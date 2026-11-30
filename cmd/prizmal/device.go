@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/PrizmalAi/prizmal-cli/internal/config"
@@ -303,6 +304,21 @@ func loadCachedToken() *device.CachedToken {
 	return ct
 }
 
+// loginKeyLine is the line a login prints about the key it wrote, naming the
+// directory the key is in: ~/.prizmal for the default profile, and
+// ~/.prizmal/profiles/<name>/ for a named one.
+func loginKeyLine(created bool, dir string) string {
+	if !created {
+		return "Re-approving the device key already on this machine."
+	}
+	// Write the home directory as ~, the way the rest of the CLI's messages
+	// spell it, so the line reads the same on every machine.
+	if home, err := os.UserHomeDir(); err == nil && home != "" && strings.HasPrefix(dir, home+string(filepath.Separator)) {
+		dir = "~" + strings.TrimPrefix(dir, home)
+	}
+	return "Generated a new device key at " + filepath.Join(dir, device.KeyFileName)
+}
+
 // cmdLogin is `prizmal login`: it enrolls this machine, or re-approves the
 // device it already enrolled.
 //
@@ -360,11 +376,11 @@ func cmdLogin(cmd *cobra.Command, _ []string) error {
 	}
 
 	fmt.Fprintf(os.Stderr, "\nSigning in with your browser...\n")
-	if created {
-		fmt.Fprintf(os.Stderr, "Generated a new device key at ~/.prizmal/%s\n", device.KeyFileName)
-	} else {
-		fmt.Fprintf(os.Stderr, "Re-approving the device key already on this machine.\n")
+	dir, err := device.Dir()
+	if err != nil {
+		return err
 	}
+	fmt.Fprintln(os.Stderr, loginKeyLine(created, dir))
 
 	token, err := device.Login(client, key, device.LoginOptions{
 		ApprovalURL: appURL,
@@ -520,16 +536,8 @@ func applyURLPrecedence(flagProfile, flagURL, flagKey string, flagURLSet bool) (
 	if settings.BaseURL != "" {
 		envconfig.SetConfigBaseURL(settings.BaseURL)
 	}
-	if profileName == config.DefaultProfileName {
-		if flagKey == "" && envconfig.EnvAPIKey() == "" && settings.APIKey != nil {
-			if resolved, err := settings.APIKey.Resolve(); err == nil {
-				envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
-			}
-		}
-	} else if settings.APIKey != nil {
-		if resolved, err := settings.APIKey.Resolve(); err == nil {
-			envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
-		}
+	if err := installProfileAPIKey(profileName, settings, flagKey); err != nil {
+		return "", err
 	}
 	announceProfileSeal(profileName)
 	return profileName, nil

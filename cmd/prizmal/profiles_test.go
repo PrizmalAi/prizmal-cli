@@ -200,14 +200,16 @@ func TestAProfilesKeyIsAnnouncedAsItsProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	resolved, err := cfg.Settings("sandbox").APIKey.Resolve()
-	if err != nil {
-		t.Fatal(err)
-	}
-	envconfig.SetConfigAPIKeyFrom(resolved, configKeySource("sandbox"))
+	envconfig.SetConfigAPIKey("")
 	t.Cleanup(func() { envconfig.SetConfigAPIKey("") })
+	if err := installProfileAPIKey("sandbox", cfg.Settings("sandbox"), ""); err != nil {
+		t.Fatalf("installProfileAPIKey: %v", err)
+	}
 	if got := string(envconfig.APIKeySource()); !strings.Contains(got, `profile "sandbox"`) {
 		t.Fatalf("key source = %q, want it to name the sandbox profile", got)
+	}
+	if got := envconfig.APIKey(); got != "sk-invented-sandbox" {
+		t.Fatalf("api key = %q, want the sandbox profile's", got)
 	}
 }
 
@@ -221,5 +223,23 @@ func TestProfileUseDefaultWithoutAConfigFile(t *testing.T) {
 	}
 	if configFileExists(t, home) {
 		t.Fatal("profile use default created a config file")
+	}
+}
+
+// TestLoginNamesTheProfileKeyPath pins the line a login prints about the key it
+// wrote: the directory is the one the key actually landed in, which is
+// profiles/<name>/ for a named profile, not the default profile's path.
+func TestLoginNamesTheProfileKeyPath(t *testing.T) {
+	named := filepath.Join("/home/n", ".prizmal", "profiles", "staging")
+	line := loginKeyLine(true, named)
+	if !strings.Contains(line, filepath.Join(named, "device.key")) {
+		t.Fatalf("login line = %q, want it to name %q", line, filepath.Join(named, "device.key"))
+	}
+	def := filepath.Join("/home/n", ".prizmal")
+	if got := loginKeyLine(true, def); !strings.Contains(got, filepath.Join(def, "device.key")) {
+		t.Fatalf("default login line = %q", got)
+	}
+	if got := loginKeyLine(false, named); !strings.Contains(got, "Re-approving") {
+		t.Fatalf("re-approval line = %q", got)
 	}
 }
