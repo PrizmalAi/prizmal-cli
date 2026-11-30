@@ -26,6 +26,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -239,12 +240,20 @@ func Load() (*Config, error) {
 
 // load is Load for a path already resolved.
 func load(p string) (*Config, error) {
-	data, err := os.ReadFile(p)
+	f, err := openConfig(p)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil, ErrNoConfig
 		}
 		return nil, err
+	}
+	data, err := io.ReadAll(f)
+	closeErr := f.Close()
+	if err != nil {
+		return nil, err
+	}
+	if closeErr != nil {
+		return nil, closeErr
 	}
 	var c Config
 	// A parse failure returns its error and never an empty Config. Swallowing
@@ -444,7 +453,7 @@ func writeAtomic(p string, data []byte) error {
 	if err := f.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(tmp, p); err != nil {
+	if err := replace(tmp, p); err != nil {
 		return err
 	}
 	done = true
