@@ -147,34 +147,36 @@ func readSecret(prompt string) (string, error) {
 	return strings.TrimSpace(line), err
 }
 
-// ensureConfig returns the loaded Prizmal config, creating one via the
-// first-run prompt when no config file exists and stdin is interactive. When
-// stdin is not a terminal it returns a nil config without prompting so scripts
-// and tests never block or write a config.
-func ensureConfig() (*config.Config, error) {
-	return ensureConfigWithMenu(readSecret, stdinIsTerminal(), launcher.PickOption, signInBrowser)
+// ensureConfig returns the config, creating one via the first-run prompt when
+// cfg is nil, stdin is interactive, and the machine has no device key. cfg is
+// the file the command already read, or nil when it is absent. When stdin is
+// not a terminal it returns a nil config without prompting so scripts and
+// tests never block or write a config.
+//
+// A first run can only create the default profile: a named profile exists only
+// in a file, so the selection has already refused a name the file does not
+// hold before this runs.
+func ensureConfig(cfg *config.Config) (*config.Config, error) {
+	return ensureConfigWithMenu(cfg, readSecret, stdinIsTerminal(), launcher.PickOption, signInBrowser)
 }
 
-// ensureConfigWith holds the body of ensureConfig with its inputs supplied: how
-// a key is read, and whether anyone is there to type one.
+// ensureConfigWith holds the body of ensureConfig with its inputs supplied:
+// the file as already read, how a key is read, and whether anyone is there to
+// type one.
 //
 // Its picker reports a backed-out menu and its browser sign-in is a no-op: this
 // is the seam tests drive, and a test must never be able to open the operator's
 // terminal or browser. A test that means to exercise either path calls
 // ensureConfigWithMenu with its own fake.
-func ensureConfigWith(read keyReader, interactive bool) (*config.Config, error) {
-	return ensureConfigWithMenu(read, interactive, cancelledPicker, func() error { return nil })
+func ensureConfigWith(cfg *config.Config, read keyReader, interactive bool) (*config.Config, error) {
+	return ensureConfigWithMenu(cfg, read, interactive, cancelledPicker, func() error { return nil })
 }
 
 // ensureConfigWithMenu is ensureConfigWith with the picker and the browser
 // sign-in supplied.
-func ensureConfigWithMenu(read keyReader, interactive bool, pick menuPicker, browserSignIn func() error) (*config.Config, error) {
-	cfg, err := config.Load()
-	if err == nil {
+func ensureConfigWithMenu(cfg *config.Config, read keyReader, interactive bool, pick menuPicker, browserSignIn func() error) (*config.Config, error) {
+	if cfg != nil {
 		return cfg, nil
-	}
-	if !errors.Is(err, config.ErrNoConfig) {
-		return nil, err
 	}
 	// A machine that already signed in with a device key has no config file to
 	// create: the credential is the device key. Asking the first-run menu again
@@ -238,8 +240,7 @@ func configFromPastedKey(read keyReader) (*config.Config, error) {
 		if created && c.BaseURL == "" {
 			c.BaseURL = envconfig.DefaultURL
 		}
-		c.APIKey = config.NewPlainAPIKey(key)
-		return nil
+		return c.SetAPIKey(config.DefaultProfileName, config.NewPlainAPIKey(key))
 	})
 }
 

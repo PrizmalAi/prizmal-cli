@@ -71,6 +71,36 @@ To add arguments to every launch of a harness, put them in a `harnesses` section
 
 `args` is one string, split like a shell line, so quotes keep a value together. `prizmal` doesn't check the arguments against the harness. A flag you already pass on the command line wins, and `prizmal` doesn't add the configured copy.
 
+## Profiles
+
+A machine that talks to two Switches keeps one profile per Switch, in the same file. `--profile`, then `$PRIZMAL_PROFILE`, then `active_profile`, then the default profile choose which one a command runs:
+
+```bash
+prizmal profile list                 # every profile, the active one starred
+prizmal profile use staging          # make staging the active profile
+prizmal --profile staging claude     # staging, for this command only
+```
+
+The default profile is the top level of `~/.prizmal/config.json`, so a machine that never adds one behaves exactly as it does now. A named profile lives under `profiles`, names its own `base_url`, and holds one credential, an `api_key` in the same plain, env or command form the default profile accepts. It also carries its own `default_model` and `harnesses`: nothing is inherited, so the same JSON that describes a machine today describes one profile.
+
+```json
+{
+  "version": 1,
+  "base_url": "https://api.prizmal.ai",
+  "api_key": "sk-plain-text",
+  "active_profile": "staging",
+  "profiles": {
+    "staging": {
+      "base_url": "https://api.staging.prizmal.ai",
+      "api_key": {"env": "STAGING_SWITCH_KEY"},
+      "default_model": "claude-tier-sonnet"
+    }
+  }
+}
+```
+
+A launch pins the profile it selected in the harness environment as `PRIZMAL_PROFILE`, so the credential helper it spawns resolves the same profile after you switch the active one. `prizmal profile use default` removes `active_profile`, because the default profile is what its absence means.
+
 ## Credentials
 
 A `prizmal` launch can use one of two credentials. You paste a **switch key** in, or this machine enrolls a **device key** once in your browser. The switch key is simplest, since it doesn't expire, while the device key means you don't type a secret on this machine and keeps a long harness session working without a restart.
@@ -112,7 +142,7 @@ The key is stored as **plain text by default**. This matches how the downstream 
 
 ### Precedence
 
-The API key resolves in this order: `--api-key` flag, then `$PRIZMAL_SWITCH_KEY`, then the config file's `api_key` (resolved per its form). The URL follows the same order: `--url`, then `$PRIZMAL_SWITCH_URL`, then the config file's `base_url`. An exported variable is the more specific choice, so it takes precedence over the file. A URL in any of the three must carry an `http://` or `https://` scheme and a host; `prizmal` refuses a malformed one and names the source and the value, because falling back to the default Switch would send your key to a host you did not name. When the flag or the variable supplies the key, `prizmal` doesn't resolve the file's `api_key`, and a `command` form doesn't run. A launch announces the source it used on stderr:
+The API key resolves in this order: `--api-key` flag, then `$PRIZMAL_SWITCH_KEY`, then the selected profile's `api_key` (resolved per its form). The URL follows the same order: `--url`, then `$PRIZMAL_SWITCH_URL`, then the selected profile's `base_url`. The default profile's members are the file's top level, so a machine that adds no profile reads exactly the file it always did. An exported variable is the more specific choice, so it takes precedence over the file. A URL in any of the three must carry an `http://` or `https://` scheme and a host; `prizmal` refuses a malformed one and names the source and the value, because falling back to the default Switch would send your key to a host you did not name. When the flag or the variable supplies the key, `prizmal` doesn't resolve the file's `api_key`, and a `command` form doesn't run. A launch announces the source it used on stderr:
 
 ```
 using api key from: --api-key
@@ -162,6 +192,8 @@ A `codex` launch gives Codex its own system prompt. It reads the prompt of the i
 | `prizmal [flags] INTEGRATION` | Launch an integration (the default command) |
 | `prizmal login` | Approve this machine in your browser, or re-approve the device key it already has |
 | `prizmal auth token` | Print one device token on stdout (the Claude Code `apiKeyHelper`; internal) |
+| `prizmal profile list` | Print the profiles in the config file, the active one starred |
+| `prizmal profile use NAME` | Make NAME the profile a bare command runs |
 
 ## Usage
 
@@ -175,6 +207,7 @@ Flags:
   -l, --list                   print the models this switch key's tenant serves, and exit
   -m, --model string           model to launch with (defaults to the saved default_model)
       --pick                   choose a model from this switch key's tenant, and save it as the default
+      --profile string         profile to run (or $PRIZMAL_PROFILE)
       --persist                write the integration configuration without launching (persistent until --restore)
       --relay                  route the launched harness through a per-session loopback relay
       --restore                restore the integration's original configuration and exit

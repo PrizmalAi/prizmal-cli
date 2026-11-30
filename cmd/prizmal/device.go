@@ -447,24 +447,30 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 // on the production page, the exact wrong answer when the file's base_url was
 // unreadable.
 func applyURLPrecedence(flagURL, flagKey string, flagURLSet bool) error {
-	if err := checkBaseURLSources(flagURLSet, flagURL); err != nil {
+	cfg, err := readConfig()
+	if err != nil {
+		return fmt.Errorf("could not read the config file: %w", err)
+	}
+	profileName, err := config.SelectProfile(cfg, "", os.Getenv(envconfig.ProfileEnvVar))
+	if err != nil {
+		return err
+	}
+	envconfig.SetProfile(profileName)
+	if profileName != config.DefaultProfileName && cfg.Settings(profileName).BaseURL == "" {
+		return fmt.Errorf("profile %q names no Switch: set base_url in its entry in %s", profileName, config.PrizmalFileName)
+	}
+	if err := checkBaseURLSources(cfg, profileName, flagURLSet, flagURL); err != nil {
 		return err
 	}
 	envconfig.SetBaseURL(flagURL)
 	envconfig.SetAPIKey(flagKey)
-	cfg, err := config.Load()
-	if err != nil {
-		if errors.Is(err, config.ErrNoConfig) {
-			return nil
-		}
-		return fmt.Errorf("could not read the config file: %w", err)
+	settings := cfg.Settings(profileName)
+	if settings.BaseURL != "" {
+		envconfig.SetConfigBaseURL(settings.BaseURL)
 	}
-	if cfg.BaseURL != "" {
-		envconfig.SetConfigBaseURL(cfg.BaseURL)
-	}
-	if flagKey == "" && envconfig.EnvAPIKey() == "" && cfg.APIKey != nil {
-		if resolved, err := cfg.APIKey.Resolve(); err == nil {
-			envconfig.SetConfigAPIKey(resolved)
+	if flagKey == "" && envconfig.EnvAPIKey() == "" && settings.APIKey != nil {
+		if resolved, err := settings.APIKey.Resolve(); err == nil {
+			envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
 		}
 	}
 	return nil

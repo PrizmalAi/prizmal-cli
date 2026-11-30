@@ -71,7 +71,7 @@ func TestEnsureConfigEmptyKeyLeavesNoConfigFile(t *testing.T) {
 	home := useTempHome(t)
 	pick, _ := pickerReturns("key")
 
-	cfg, err := ensureConfigWithMenu(scriptedReader("\n"), true, pick, func() error { return nil })
+	cfg, err := ensureConfigWithMenu(nil, scriptedReader("\n"), true, pick, func() error { return nil })
 	if err != nil {
 		t.Fatalf("ensureConfig: %v", err)
 	}
@@ -96,7 +96,7 @@ func TestEnsureConfigBlankAnswersLeaveNoConfigFile(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			home := useTempHome(t)
 			pick, _ := pickerReturns("key")
-			cfg, err := ensureConfigWithMenu(scriptedReader(in), true, pick, func() error { return nil })
+			cfg, err := ensureConfigWithMenu(nil, scriptedReader(in), true, pick, func() error { return nil })
 			if err != nil {
 				t.Fatalf("ensureConfig: %v", err)
 			}
@@ -115,7 +115,7 @@ func TestEnsureConfigKeyWritesTheConfigFile(t *testing.T) {
 	home := useTempHome(t)
 	pick, _ := pickerReturns("key")
 
-	cfg, err := ensureConfigWithMenu(scriptedReader("sk-typed-key\n"), true, pick, func() error { return nil })
+	cfg, err := ensureConfigWithMenu(nil, scriptedReader("sk-typed-key\n"), true, pick, func() error { return nil })
 	if err != nil {
 		t.Fatalf("ensureConfig: %v", err)
 	}
@@ -144,7 +144,7 @@ func TestEnsureConfigBrowserSignInWritesNoConfigFile(t *testing.T) {
 	pick, seen := pickerReturns("browser")
 
 	var called bool
-	cfg, err := ensureConfigWithMenu(scriptedReader(""), true, pick, func() error {
+	cfg, err := ensureConfigWithMenu(nil, scriptedReader(""), true, pick, func() error {
 		called = true
 		return nil
 	})
@@ -175,7 +175,7 @@ func TestEnsureConfigBrowserSignInWritesNoConfigFile(t *testing.T) {
 func TestEnsureConfigMenuCancellationWritesNothing(t *testing.T) {
 	home := useTempHome(t)
 
-	cfg, err := ensureConfigWithMenu(scriptedReader(""), true, menuCancelled, func() error {
+	cfg, err := ensureConfigWithMenu(nil, scriptedReader(""), true, menuCancelled, func() error {
 		return errors.New("should not sign in")
 	})
 	if err != nil {
@@ -194,7 +194,7 @@ func TestEnsureConfigMenuCancellationWritesNothing(t *testing.T) {
 // operator's terminal or browser.
 func TestEnsureConfigWithSeamNeverSignsInBrowser(t *testing.T) {
 	useTempHome(t)
-	if _, err := ensureConfigWith(scriptedReader(""), true); err != nil {
+	if _, err := ensureConfigWith(nil, scriptedReader(""), true); err != nil {
 		t.Fatalf("ensureConfig: %v", err)
 	}
 }
@@ -204,7 +204,7 @@ func TestEnsureConfigWithSeamNeverSignsInBrowser(t *testing.T) {
 func TestEnsureConfigNonInteractiveWritesNothing(t *testing.T) {
 	home := useTempHome(t)
 
-	cfg, err := ensureConfigWith(scriptedReader("sk-should-not-be-read\n"), false)
+	cfg, err := ensureConfigWith(nil, scriptedReader("sk-should-not-be-read\n"), false)
 	if err != nil {
 		t.Fatalf("ensureConfig: %v", err)
 	}
@@ -233,7 +233,7 @@ func TestEnsureConfigSkipsMenuWhenDeviceKeyExists(t *testing.T) {
 		asked = true
 		return "", nil
 	}
-	cfg, err := ensureConfigWithMenu(scriptedReader(""), true, pick, func() error { return nil })
+	cfg, err := ensureConfigWithMenu(nil, scriptedReader(""), true, pick, func() error { return nil })
 	if err != nil {
 		t.Fatalf("ensureConfig: %v", err)
 	}

@@ -4,6 +4,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/PrizmalAi/prizmal-cli/internal/envconfig"
 )
 
 func TestChildEnvDropsNamedAndFixedVariablesThenAppendsFixed(t *testing.T) {
@@ -36,5 +38,28 @@ func TestChildEnvDropsNamedAndFixedVariablesThenAppendsFixed(t *testing.T) {
 		if n > 1 {
 			t.Errorf("%s appears %d times", name, n)
 		}
+	}
+}
+
+// TestChildEnvPinsTheSelectedProfile pins the profile a launch selected for
+// the session's credential helper, which is a separate prizmal process. The
+// helper resolves this variable before active_profile, so a session keeps the
+// profile it started with when the operator switches the active one.
+func TestChildEnvPinsTheSelectedProfile(t *testing.T) {
+	t.Setenv(envconfig.ProfileEnvVar, "inherited-from-the-shell")
+	envconfig.SetProfile("staging")
+	t.Cleanup(func() { envconfig.SetProfile("") })
+
+	env := ChildEnv(nil, []string{"CHILDENV_FIXED=1"})
+	counts := map[string]int{}
+	values := map[string]string{}
+	for _, kv := range env {
+		name, value, _ := strings.Cut(kv, "=")
+		counts[name]++
+		values[name] = value
+	}
+	if counts[envconfig.ProfileEnvVar] != 1 || values[envconfig.ProfileEnvVar] != "staging" {
+		t.Fatalf("%s appears %d times with %q; want one staging pin",
+			envconfig.ProfileEnvVar, counts[envconfig.ProfileEnvVar], values[envconfig.ProfileEnvVar])
 	}
 }

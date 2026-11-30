@@ -3,6 +3,8 @@ package launch
 import (
 	"os"
 	"strings"
+
+	"github.com/PrizmalAi/prizmal-cli/internal/envconfig"
 )
 
 // ChildEnv builds the environment a harness runs in: the inherited environment
@@ -14,6 +16,14 @@ import (
 // on which copy the OS reads first, and the launch's value must be the one that
 // wins.
 func ChildEnv(drop, fixed []string) []string {
+	// The profile the launch selected is pinned for the session's credential
+	// helper, which is a separate prizmal process. The helper resolves the
+	// profile from this variable before active_profile, so a session keeps the
+	// profile it started with when the operator switches the active one.
+	// Cloning keeps the append out of the caller's slice.
+	if name := envconfig.Profile(); name != "" {
+		fixed = append(append([]string{}, fixed...), envconfig.ProfileEnvVar+"="+name)
+	}
 	skip := make(map[string]bool, len(drop)+len(fixed))
 	for _, name := range drop {
 		skip[name] = true

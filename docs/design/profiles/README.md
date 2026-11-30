@@ -1,6 +1,6 @@
 # The profile model
 
-`Profiles.tla` checks the design in [../profiles.md](../profiles.md) with [everystate](https://github.com/elecnix/everystate), a TLA+ model checker that keeps every state it has seen. The model has no code behind it yet: it is the design made checkable, and the implementation that follows is expected to keep these invariants.
+`Profiles.tla` checks the design in [../profiles.md](../profiles.md) with [everystate](https://github.com/elecnix/everystate), a TLA+ model checker that keeps every state it has seen. The write path it describes is implemented (`config.Update`); the profile schema and the selection are landing now, and a change that alters a rule re-runs the configurations that cover it.
 
 ## What the model has
 
