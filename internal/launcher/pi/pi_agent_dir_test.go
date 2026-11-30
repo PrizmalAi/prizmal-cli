@@ -222,10 +222,13 @@ func TestPiLaunchCarriesTheUsersModelRows(t *testing.T) {
 		t.Fatalf("user rows = %v, want the operator's one entry", rows)
 	}
 
-	data := piDeviceConfigJSON("frontier", []launch.LaunchModel{{Name: "frontier"}, {Name: "flash"}}, true, rows)
+	data, err := piDeviceConfigJSON("frontier", []launch.LaunchModel{{Name: "frontier"}, {Name: "flash"}}, true, rows)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var config piDeviceConfig
 	if err := json.Unmarshal(data, &config); err != nil {
-		t.Fatalf("unmarshal the sidecar: %v", err)
+		t.Fatalf("unmarshal the provider config: %v", err)
 	}
 	var ids []string
 	for _, row := range config.Models {
@@ -329,5 +332,67 @@ func TestPiPersistAndRestoreHonourTheAgentDirVariable(t *testing.T) {
 	providers, _ := internaltest.SandboxedJSON(t, home, filepath.Join("custom-agent", piModelsName))["providers"].(map[string]any)
 	if _, ok := providers[piProviderID]; ok {
 		t.Error("restore left the prizmal provider in the custom agent directory")
+	}
+}
+
+// TestPiLaunchSurvivesASettingsFileHoldingNull pins the guard on a settings
+// file whose whole content is the JSON literal null. Unmarshalling it into a map
+// succeeds and leaves the map nil, so a launch that wrote the default into that
+// map would panic instead of starting.
+func TestPiLaunchSurvivesASettingsFileHoldingNull(t *testing.T) {
+	home := internaltest.SandboxedHome(t)
+	agentDir := filepath.Join(home, ".pi", "agent")
+	if err := os.MkdirAll(agentDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	settingsPath := filepath.Join(agentDir, "settings.json")
+	if err := os.WriteFile(settingsPath, []byte("null"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	l, err := piLaunchFor("probe-model", nil)
+	if err != nil {
+		t.Fatalf("a launch over a null settings.json: %v", err)
+	}
+	t.Cleanup(l.clean)
+
+	data, err := os.ReadFile(filepath.Join(l.agentDir, piSettingsName))
+	if err != nil {
+		t.Fatalf("read the launch's settings: %v", err)
+	}
+	var settings map[string]any
+	if err := json.Unmarshal(data, &settings); err != nil {
+		t.Fatalf("the launch's settings are not JSON: %v\n%s", err, data)
+	}
+	if got := settings["defaultProvider"]; got != piProviderID {
+		t.Fatalf("defaultProvider = %v, want %q in\n%s", got, piProviderID, data)
+	}
+	if got, err := os.ReadFile(settingsPath); err != nil || string(got) != "null" {
+		t.Fatalf("the user's settings.json changed: %q, err = %v", got, err)
+	}
+}
+
+// TestPiLaunchWithNoHomeReadsNoRelativePath pins the guard on a process with no
+// resolvable home directory. The user's agent directory resolves to "", and a
+// file name joined onto "" is a relative path, so a launch that read it would
+// take a models.json from the working directory as the operator's.
+func TestPiLaunchWithNoHomeReadsNoRelativePath(t *testing.T) {
+	work := t.TempDir()
+	t.Chdir(work)
+	// A models.json in the working directory, with a model no launch would
+	// otherwise carry.
+	if err := os.WriteFile(filepath.Join(work, piModelsName), []byte(`{"providers":{"prizmal":{"models":[{"id":"working-directory-model"}]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := piUserProviderModels(""); len(got) != 0 {
+		t.Fatalf("a launch with no home carried %v from the working directory", got)
+	}
+
+	// The stale-entry warning reads the same file, and must stay quiet rather
+	// than report an entry it found in the working directory.
+	var out stringsBuilder
+	warnPiStaleLaunchEntryAt(&out, "")
+	if out.String() != "" {
+		t.Fatalf("the stale-entry warning spoke about a file in the working directory: %q", out.String())
 	}
 }

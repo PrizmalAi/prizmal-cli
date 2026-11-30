@@ -2,8 +2,9 @@
  * Prizmal Switch extension for Pi: the provider and the turn charge.
  *
  * Every launch loads this file, and every launch registers the provider below
- * from the sidecar config written beside it. The provider exists for the life
- * of the child process and no launch writes the user's own models.json.
+ * from the launch environment: PRIZMAL_PI_PROVIDER holds the endpoint, the
+ * model rows and the credential reference, so no launch writes a provider
+ * into a configuration file, the user's own models.json least of all.
  *
  * The turn charge: Pi prices a turn from per-token rates in models.json, and
  * the Switch's router picks the serving model per turn, so no rate is right.
@@ -20,11 +21,10 @@
  * launch instead names the environment variable its key rides in, which is the
  * same "$NAME" reference a models.json entry uses.
  *
- * The launch writes this file and hands Pi its path with --extension, along
- * with prizmal-device.json next to it, which carries the endpoint, models and
- * key reference for this launch.
+ * The launch writes this file and hands Pi its path with --extension, and puts
+ * the provider it registers in PRIZMAL_PI_PROVIDER, which this file reads from
+ * its own process.
  */
-import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 /**
@@ -35,7 +35,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
  */
 const piCommandEnvVar = "PRIZMAL_PI_CREDENTIAL_COMMAND";
 
-/** Shape of the sidecar file the launch writes beside this extension. */
+/** Shape of the provider config the launch puts in this process's environment. */
 type PrizmalLaunchConfig = {
   providerID: string;
   providerName: string;
@@ -149,11 +149,7 @@ export default function (pi: ExtensionAPI) {
     // Leave the cost at Pi's own figure.
   }
 
-  const configPath = process.env.PRIZMAL_PI_CONFIG;
-  if (!configPath) {
-    return;
-  }
-  const config = readLaunchConfig(configPath);
+  const config = readLaunchConfig(process.env.PRIZMAL_PI_PROVIDER);
   if (!config) {
     return;
   }
@@ -183,9 +179,13 @@ export default function (pi: ExtensionAPI) {
   });
 }
 
-function readLaunchConfig(path: string): PrizmalLaunchConfig | undefined {
+/** readLaunchConfig parses the provider config the launch put in the environment. */
+function readLaunchConfig(raw: string | undefined): PrizmalLaunchConfig | undefined {
+  if (!raw) {
+    return undefined;
+  }
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf-8")) as Partial<PrizmalLaunchConfig>;
+    const parsed = JSON.parse(raw) as Partial<PrizmalLaunchConfig>;
     if (!parsed.providerID || !parsed.baseURL || !Array.isArray(parsed.models)) {
       return undefined;
     }

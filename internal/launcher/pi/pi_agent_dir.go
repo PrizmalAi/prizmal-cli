@@ -206,6 +206,11 @@ func copyPiSettings(overlayDir, userDir, model string) error {
 	if len(data) > 0 && json.Unmarshal(data, &settings) != nil {
 		return os.WriteFile(filepath.Join(overlayDir, piSettingsName), data, 0o600)
 	}
+	if settings == nil {
+		// A file whose whole content is the JSON literal null unmarshals into
+		// a nil map without an error, and the default below would panic on it.
+		settings = make(map[string]any)
+	}
 	settings["defaultProvider"] = piProviderID
 	if model != "" {
 		settings["defaultModel"] = model

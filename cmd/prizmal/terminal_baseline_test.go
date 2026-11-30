@@ -323,6 +323,13 @@ func runBaselineCases(t *testing.T, cases []baselineCase, dir string, harnesses 
 				tc.assert(t, home, project)
 			}
 			if *updateBaselines {
+				if tc.assert != nil {
+					// A behavioural case proves what the harness did, not what
+					// it drew, so it has no screen to record either: writing
+					// one would make every later run compare a screen the case
+					// never meant to compare.
+					return
+				}
 				// A screen that differs only in the Claude Code version is
 				// left alone, so the file keeps its recorded version.
 				if err == nil && got == string(want) {

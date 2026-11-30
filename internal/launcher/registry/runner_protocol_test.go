@@ -60,7 +60,7 @@ var runnerPostures = map[string]runnerPosture{
 	// this table papers over.
 	"opencode": {restorable: false, editor: true, keyOnEnvironment: true},
 	// pi: a launch writes nothing. The extension the launch loads registers the
-	// provider from a sidecar, the key rides the child environment, and the
+	// provider from the environment, the key rides the child environment, and the
 	// agent directory Pi runs with is the launch's own, so a /model switch dies
 	// with it. Edit stays for --persist, which writes models.json and the
 	// default, and restore removes what an older build wrote: the provider
@@ -91,8 +91,18 @@ func TestRunnerProtocolCompleteness(t *testing.T) {
 		if _, ok := spec.Runner.(launch.Editor); ok != want.editor {
 			t.Errorf("integration %q implements launch.Editor = %v, want %v", spec.Name, ok, want.editor)
 		}
-		if _, ok := spec.Runner.(launch.EphemeralEditor); ok != want.ephemeralLaunch {
+		editor, ok := spec.Runner.(launch.EphemeralEditor)
+		if ok != want.ephemeralLaunch {
 			t.Errorf("integration %q implements launch.EphemeralEditor = %v, want %v", spec.Name, ok, want.ephemeralLaunch)
+		}
+		// A runner that implements the interface answers for itself, so the
+		// table's row and the method must agree: an EphemeralLaunch that
+		// returned false would leave the launch writing configuration a row
+		// here calls ephemeral.
+		if ok {
+			if got := editor.EphemeralLaunch(); !got {
+				t.Errorf("integration %q reports EphemeralLaunch() = %v, want true", spec.Name, got)
+			}
 		}
 		// Every runner answers for its own installation; without this the
 		// registry cannot tell a missing binary from a present one and skips

@@ -48,10 +48,10 @@ func TestEveryHarnessUsesRelayOnlyWhenRequestedExceptCline(t *testing.T) {
 					capture[filepath.Join(home, ".cline", "data", "settings", "providers.json")] = "cline.providers.json"
 					capture[filepath.Join(home, ".cline", "data", "globalState.json")] = "cline.globalState.json"
 				case "pi":
-					// A launch writes no models.json: the provider lives in the
-					// sidecar the extension reads, in a directory the test
-					// learns from the environment.
-					capture["$PRIZMAL_PI_CONFIG"] = "pi.sidecar.json"
+					// A launch writes no configuration file at all: the
+					// provider rides the child environment, which the mock
+					// dumps, and there is nothing left to capture.
+					_ = capture
 				}
 				if len(capture) > 0 {
 					addMockCaptureFiles(t, expDir, capture)
@@ -205,7 +205,9 @@ func assertHarnessRelayWiring(
 			BaseURL    string `json:"baseURL"`
 			APIKey     string `json:"apiKey"`
 		}
-		readMarkerJSON(t, expDir, "pi.sidecar.json", &config)
+		if err := json.Unmarshal([]byte(envDumpValue(envDump, "PRIZMAL_PI_PROVIDER")), &config); err != nil {
+			t.Fatalf("parse the pi provider from the child environment: %v", err)
+		}
 		if config.ProviderID != "prizmal" {
 			t.Errorf("Pi providerID = %q, want prizmal", config.ProviderID)
 		}

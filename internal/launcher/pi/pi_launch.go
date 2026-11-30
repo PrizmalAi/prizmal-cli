@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/PrizmalAi/prizmal-cli/internal/envconfig"
 	"github.com/PrizmalAi/prizmal-cli/internal/launcher"
@@ -18,11 +19,13 @@ import (
 //go:embed pi_extension/prizmal-device.ts
 var piDeviceExtensionSource []byte
 
-// piDeviceConfigEnv names the sidecar config the launch writes and the
-// extension reads. The provider id, endpoint, models and key reference live
-// there rather than in the extension source, so the source is a constant and
-// holds no launch data.
-const piDeviceConfigEnv = "PRIZMAL_PI_CONFIG"
+// piProviderEnv names the variable carrying the provider a launch registers:
+// one JSON object with the endpoint, the key reference, the headers and the
+// model rows. It rides the child environment, so a launch writes no
+// configuration file at all: the extension reads the provider from the process
+// it runs in, and nothing the launch leaves on disk is a config a later pi
+// could pick up.
+const piProviderEnv = "PRIZMAL_PI_PROVIDER"
 
 // piCredentialCommandEnv names the variable carrying the credential command
 // the extension runs. The launch sets it to the quoted path of the running
@@ -35,8 +38,13 @@ const piCredentialCommandEnv = "PRIZMAL_PI_CREDENTIAL_COMMAND"
 // listing.
 const piDeviceExtensionName = "prizmal-device.ts"
 
-// piDeviceConfigName is the sidecar file the extension reads.
-const piDeviceConfigName = "prizmal-device.json"
+// piProviderMaxBytes bounds the provider one launch hands its child. A Windows
+// process environment block is 32 KiB and the rest of the child environment
+// shares it, so the catalog rows are cut to whatever fits rather than letting
+// the launch fail on a long model list. A dozen rows with long model ids come
+// to about 1.3 KB, so a real catalog sits far below the bound and the cut only
+// reaches a list no Switch serves.
+const piProviderMaxBytes = 16 * 1024
 
 // piAgentDirName is the directory inside the launch directory that Pi runs
 // with as its agent directory.
@@ -48,15 +56,15 @@ const piAgentDirName = "agent"
 // resolution, which piEnvKeyReferenceVersion is the floor for, and a launch
 // updates a Pi below it before it goes on to write the extension.
 
-// piLaunch is the directory one launch wrote for Pi: the extension, its
-// sidecar config, and the agent directory Pi runs with, all removed when the
-// launch returns.
+// piLaunch is what one launch handed Pi: the extension's path, the provider it
+// registers, and the agent directory Pi runs with, all inside a directory
+// removed when the launch returns.
 type piLaunch struct {
-	dir           string
-	extensionPath string
-	configPath    string
-	agentDir      string
-	device        bool
+	dir            string
+	extensionPath  string
+	providerConfig string
+	agentDir       string
+	device         bool
 }
 
 // piLaunchFor lays down everything one launch hands Pi, in a private directory
@@ -68,10 +76,10 @@ type piLaunch struct {
 // add a distribution step, a version to keep in step with the CLI, and a
 // network fetch in the path of a launch that has none today.
 //
-// Every mode writes the sidecar, because every mode registers the provider
-// from the extension: a switch-key launch names $PRIZMAL_SWITCH_KEY there,
-// which the extension's apiKey refers to, and a device-mode launch names no
-// key at all, because its apiKey is the credential command.
+// The extension's own source is the only file a launch writes that Pi reads.
+// The provider goes to the child environment, and the agent directory is a
+// directory of links and two copies, so no launch leaves a configuration file
+// in a place a later pi could read it.
 //
 // The agent directory is the other half of writing nothing: Pi persists a
 // /model switch, a setting and a trust decision into its agent directory, so
@@ -91,11 +99,10 @@ func piLaunchFor(model string, models []launch.LaunchModel) (*piLaunch, error) {
 
 	userAgentDir := piUserAgentDir()
 	device := envconfig.DeviceMode() && !envconfig.RelayMode()
-	configPath := filepath.Join(dir, piDeviceConfigName)
-	sidecar := piDeviceConfigJSON(model, models, device, piUserProviderModels(userAgentDir))
-	if err := os.WriteFile(configPath, sidecar, 0o600); err != nil {
+	provider, err := piDeviceConfigJSON(model, models, device, piUserProviderModels(userAgentDir))
+	if err != nil {
 		_ = os.RemoveAll(dir)
-		return nil, fmt.Errorf("write the pi extension config: %w", err)
+		return nil, fmt.Errorf("build the pi provider config: %w", err)
 	}
 
 	agentDir, err := writePiAgentDir(filepath.Join(dir, piAgentDirName), userAgentDir, model)
@@ -104,7 +111,7 @@ func piLaunchFor(model string, models []launch.LaunchModel) (*piLaunch, error) {
 		return nil, fmt.Errorf("write the pi agent directory: %w", err)
 	}
 
-	return &piLaunch{dir: dir, extensionPath: extensionPath, configPath: configPath, agentDir: agentDir, device: device}, nil
+	return &piLaunch{dir: dir, extensionPath: extensionPath, providerConfig: string(provider), agentDir: agentDir, device: device}, nil
 }
 
 // clean removes the launch directory. A failure here leaves a directory of a
@@ -117,7 +124,7 @@ func (l *piLaunch) clean() {
 	_ = os.RemoveAll(l.dir)
 }
 
-// piDeviceModel is one model entry in the sidecar config.
+// piDeviceModel is one model entry in the provider config.
 type piDeviceModel struct {
 	ID            string `json:"id"`
 	Name          string `json:"name,omitempty"`
@@ -127,12 +134,13 @@ type piDeviceModel struct {
 	Vision        bool   `json:"vision,omitempty"`
 }
 
-// piDeviceConfig is the sidecar config the extension reads.
+// piDeviceConfig is the provider config the launch hands its child in
+// piProviderEnv.
 type piDeviceConfig struct {
 	ProviderID   string `json:"providerID"`
 	ProviderName string `json:"providerName"`
 	BaseURL      string `json:"baseURL"`
-	// Headers go on every request. The sidecar lives for one launch, so it
+	// Headers go on every request. The config lives for one launch, so it
 	// holds the running version itself rather than a variable reference.
 	Headers map[string]string `json:"headers"`
 	// APIKey is the value the extension registers as the provider's apiKey: a
@@ -145,12 +153,18 @@ type piDeviceConfig struct {
 // piUserProviderModels reads the operator's own model entries under the
 // prizmal provider in their models.json. Pi replaces a provider's model list
 // with the extension's when the extension registers one, so the launch carries
-// these rows into the sidecar to keep them in Pi's picker.
+// these rows into the provider config to keep them in Pi's picker.
 //
 // A missing file has no rows, and an unreadable one has none either: the launch
 // leaves that file to the bare pi that reads it, and does not refuse to start
 // over entries it was only copying.
 func piUserProviderModels(userAgentDir string) []map[string]any {
+	// Joining a name onto "" yields a relative path, and a launch with no home
+	// directory would take a models.json from the working directory as the
+	// operator's.
+	if userAgentDir == "" {
+		return nil
+	}
 	config, err := launch.ReadJSONFile(filepath.Join(userAgentDir, "models.json"))
 	if err != nil || config == nil {
 		return nil
@@ -175,7 +189,7 @@ func piUserProviderModels(userAgentDir string) []map[string]any {
 }
 
 // piUserModelRow converts one of the operator's models.json entries into the
-// sidecar's row shape, keeping the fields the sidecar carries and falling back
+// provider config's row shape, keeping the fields it carries and falling back
 // to the launch's own window and output budget for the rest, the same defaults
 // createConfig writes for the rows prizmal manages.
 func piUserModelRow(entry map[string]any) (piDeviceModel, bool) {
@@ -206,7 +220,7 @@ func piUserModelRow(entry map[string]any) (piDeviceModel, bool) {
 	return row, true
 }
 
-// piDeviceConfigJSON builds the sidecar config for a launch.
+// piDeviceConfigJSON builds the provider config for a launch.
 //
 // The rows lead with the operator's own models under the prizmal provider, in
 // their file order, and then carry every model the launch resolved. That is the
@@ -216,7 +230,12 @@ func piUserModelRow(entry map[string]any) (piDeviceModel, bool) {
 //
 // Each row carries the window and the output budget, resolved the same way
 // createConfig resolves them for the models.json entry, so the two sizes agree.
-func piDeviceConfigJSON(model string, models []launch.LaunchModel, device bool, userModels []map[string]any) []byte {
+//
+// The result rides the child environment, so it is held to piProviderMaxBytes:
+// catalog rows are dropped from the end to fit, and a row list that still does
+// not fit is an error rather than a launch whose provider a Windows process
+// environment block would cut in half.
+func piDeviceConfigJSON(model string, models []launch.LaunchModel, device bool, userModels []map[string]any) ([]byte, error) {
 	rows := make([]piDeviceModel, 0, len(models)+len(userModels))
 	seen := make(map[string]bool, len(models)+len(userModels))
 	for _, entry := range userModels {
@@ -258,15 +277,33 @@ func piDeviceConfigJSON(model string, models []launch.LaunchModel, device bool, 
 	}
 	if !device {
 		// The switch-key launch's key rides the child environment, and the
-		// sidecar names the variable rather than holding the key, exactly as
+		// provider names the variable rather than holding the key, exactly as
 		// the models.json entry an older build wrote used to.
 		config.APIKey = piAPIKeyReference
 	}
-	data, err := json.MarshalIndent(config, "", "  ")
-	if err != nil {
-		// The struct holds only strings, ints and bools, so marshalling
-		// cannot fail; an empty object keeps Pi from reading a stale file.
-		return []byte("{}")
+	for {
+		data, err := json.Marshal(config)
+		if err != nil {
+			// The struct holds only strings, ints and bools, so marshalling
+			// cannot fail.
+			return nil, fmt.Errorf("marshal the provider config: %w", err)
+		}
+		if len(data) <= piProviderMaxBytes {
+			return data, nil
+		}
+		// A cut row is a row the picker will not offer, so cut from the end and
+		// never the launch's own model: Pi selects that one, and a provider
+		// without it fails the launch the size limit exists to save.
+		cut := -1
+		for i := len(config.Models) - 1; i >= 0; i-- {
+			if model == "" || config.Models[i].ID != model {
+				cut = i
+				break
+			}
+		}
+		if cut < 0 {
+			return nil, fmt.Errorf("the provider config is %d bytes with one model, over the %d a child environment carries", len(data), piProviderMaxBytes)
+		}
+		config.Models = slices.Delete(config.Models, cut, cut+1)
 	}
-	return data
 }

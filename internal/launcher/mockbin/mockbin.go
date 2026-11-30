@@ -49,10 +49,9 @@ type Expectations struct {
 	StubRequest *StubRequest `json:"stub_request,omitempty"`
 	// CaptureFiles maps a file path to a marker name under
 	// MOCK_EXPECTATIONS_DIR. Tests use it for harness config that exists only
-	// while the child runs. A path may name a variable, as $PRIZMAL_PI_CONFIG
-	// does, and is read from this process's environment: the launch hands the
-	// mock the name of the file it wrote, and the file itself is in a
-	// directory the test cannot predict.
+	// while the child runs. A path may name a variable, and is read from this
+	// process's environment: the launch hands the mock the name of the file it
+	// wrote, and the file itself is in a directory the test cannot predict.
 	CaptureFiles map[string]string `json:"capture_files,omitempty"`
 }
 

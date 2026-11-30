@@ -2,7 +2,6 @@ package pi
 
 import (
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -29,28 +28,24 @@ func TestStubServerPiWiring(t *testing.T) {
 	home := internaltest.SandboxedHome(t)
 	p := &Pi{}
 
-	// The launch's sidecar is what the extension registers the provider from,
-	// so it is the config under test: the stub's endpoint, the key reference,
-	// and the models the launch resolved.
+	// The provider config the launch hands the child is what the extension
+	// registers, so it is the config under test: the stub's endpoint, the key
+	// reference, and the models the launch resolved.
 	l, err := piLaunchFor("prizmal/default", []launch.LaunchModel{{Name: "prizmal/default"}})
 	if err != nil {
 		t.Fatalf("piLaunchFor: %v", err)
 	}
 	t.Cleanup(l.clean)
-	data, err := os.ReadFile(l.configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var cfg piDeviceConfig
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	if err := json.Unmarshal([]byte(l.providerConfig), &cfg); err != nil {
 		t.Fatal(err)
 	}
 	wantBase := launchtest.StubEndpoint(srv.URL) + "/v1"
 	if cfg.BaseURL != wantBase {
-		t.Fatalf("sidecar baseURL = %q, want %q", cfg.BaseURL, wantBase)
+		t.Fatalf("provider baseURL = %q, want %q", cfg.BaseURL, wantBase)
 	}
 	if cfg.APIKey != piAPIKeyReference {
-		t.Fatalf("sidecar apiKey = %q, want %q", cfg.APIKey, piAPIKeyReference)
+		t.Fatalf("provider apiKey = %q, want %q", cfg.APIKey, piAPIKeyReference)
 	}
 	if got := internaltest.EnvValue(p.envVars(l), envconfig.KeyEnvVar+"="); got != stubserver.StubKey {
 		t.Fatalf("%s = %q, want %q", envconfig.KeyEnvVar, got, stubserver.StubKey)

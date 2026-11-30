@@ -146,12 +146,10 @@ console.log("loaded");
 	if err := os.WriteFile(ext, piDeviceExtensionSource, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	cfg := filepath.Join(dir, "cfg.json")
-	if err := os.WriteFile(cfg, []byte(`{"providerID":"prizmal","baseURL":"http://x/v1","models":[]}`), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	cmd := exec.Command(node, "--experimental-strip-types", "--no-warnings", harness, ext)
-	cmd.Env = append(os.Environ(), "PRIZMAL_PI_CONFIG="+cfg, "PRIZMAL_PI_CREDENTIAL_COMMAND=true")
+	cmd.Env = append(os.Environ(),
+		piProviderEnv+`={"providerID":"prizmal","baseURL":"http://x/v1","models":[]}`,
+		piCredentialCommandEnv+"=true")
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		if strings.Contains(string(out), "strip-types") || strings.Contains(string(out), "bad option") {

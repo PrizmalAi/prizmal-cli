@@ -17,8 +17,8 @@ import (
 // persisted provider is read by a bare pi, which has no PRIZMAL_CLIENT_VERSION
 // and no launch to set one, and Pi 1.6.0 refuses a request whose referenced
 // variable is unset: a "$PRIZMAL_CLIENT_VERSION" header there would take every
-// request down. The launch sends the version itself, from the sidecar it writes
-// per session.
+// request down. The launch sends the version itself, in the provider config it
+// puts in the child environment.
 func TestPiPersistWritesNoClientVersionReference(t *testing.T) {
 	home := internaltest.SandboxedHome(t)
 	envconfig.SetClientVersion("1.4.2")
@@ -56,9 +56,9 @@ func TestPiAlwaysExportsANonEmptyClientVersion(t *testing.T) {
 	}
 }
 
-// Every launch writes the running version into the sidecar as a literal, so the
-// request carries it whatever the user's models.json says, and exports the
-// variable too.
+// Every launch puts the running version into the provider it hands the child
+// as a literal, so the request carries it whatever the user's models.json says,
+// and exports the variable too.
 func TestPiDeviceLaunchSendsTheClientVersion(t *testing.T) {
 	launchtest.WithDeviceMode(t)
 	envconfig.SetBaseURL("https://switch.test")
@@ -75,16 +75,12 @@ func TestPiDeviceLaunchSendsTheClientVersion(t *testing.T) {
 	}
 	t.Cleanup(l.clean)
 
-	data, err := os.ReadFile(l.configPath)
-	if err != nil {
-		t.Fatal(err)
-	}
 	var cfg struct{ Headers map[string]string }
-	if err := json.Unmarshal(data, &cfg); err != nil {
+	if err := json.Unmarshal([]byte(l.providerConfig), &cfg); err != nil {
 		t.Fatal(err)
 	}
 	if got := cfg.Headers["x-prizmal-client-version"]; got != "1.4.2" {
-		t.Errorf("sidecar headers = %v, want 1.4.2", cfg.Headers)
+		t.Errorf("provider headers = %v, want 1.4.2", cfg.Headers)
 	}
 	if got := internaltest.EnvValue((&Pi{}).envVars(l), "PRIZMAL_CLIENT_VERSION="); got != "1.4.2" {
 		t.Errorf("launch PRIZMAL_CLIENT_VERSION = %q, want 1.4.2", got)

@@ -38,7 +38,8 @@ const (
 const piProviderID = "prizmal"
 
 // piAPIKeyReference is the apiKey Edit writes into the provider entry, and the
-// one the launch's sidecar names so the extension registers the same value. pi
+// one the launch's provider config names so the extension registers the same
+// value. pi
 // reads a "$NAME" value from its own environment, and Run puts the key there,
 // so neither file names the key itself.
 const piAPIKeyReference = "$" + envconfig.KeyEnvVar
@@ -127,15 +128,16 @@ func (p *Pi) Installed() bool {
 	return err == nil
 }
 
-// EphemeralLaunch reports that a launch writes no configuration: everything Pi
-// needs rides the launch's own directory and its child environment, so Edit is
-// reached through --persist alone.
+// EphemeralLaunch reports that a launch writes no configuration: the provider
+// rides the child environment and Pi's write-backs land in an agent directory
+// of the launch's own, so Edit is reached through --persist alone.
 func (p *Pi) EphemeralLaunch() bool { return true }
 
 // Run launches Pi against the Switch without writing the user's config. The
-// launch hands Pi an extension that registers the provider for the session, a
-// sidecar the extension reads, and an agent directory of the launch's own, all
-// inside a temporary directory that goes when the child exits.
+// launch hands Pi an extension that registers the provider for the session, the
+// provider itself on the child environment, and an agent directory of the
+// launch's own, all inside a temporary directory that goes when the child
+// exits.
 func (p *Pi) Run(model string, models []launch.LaunchModel, args []string) error {
 	fmt.Fprintf(os.Stderr, "\n%sPreparing Pi...%s\n", launch.AnsiGray, launch.AnsiReset)
 	if err := ensureNpmInstalled(); err != nil {
@@ -182,7 +184,18 @@ func (p *Pi) Run(model string, models []launch.LaunchModel, args []string) error
 // A file prizmal cannot read has no entry to report; the launch leaves it as it
 // is, and --restore reports the parse error that stops it too.
 func warnPiStaleLaunchEntry(w io.Writer) {
-	modelsPath := filepath.Join(piUserAgentDir(), "models.json")
+	warnPiStaleLaunchEntryAt(w, piUserAgentDir())
+}
+
+// warnPiStaleLaunchEntryAt reports the stale entry a models.json under agentDir
+// holds. A process with no agent directory has no file to read: joining a name
+// onto "" yields a relative path, and a launch that read it would report an
+// entry from the working directory as the operator's.
+func warnPiStaleLaunchEntryAt(w io.Writer, agentDir string) {
+	if agentDir == "" {
+		return
+	}
+	modelsPath := filepath.Join(agentDir, "models.json")
 	config, err := launch.ReadJSONFile(modelsPath)
 	if err != nil || config == nil {
 		return
@@ -212,8 +225,8 @@ func warnPiStaleLaunchEntry(w io.Writer) {
 // The credential command is dropped before the launch's own variables go in.
 // A launch started from inside another launch would otherwise inherit that
 // launch's device-token command, and the extension prefers a command over the
-// sidecar's switch-key reference, so a nested switch-key or relay launch would
-// send the outer session's device token.
+// provider config's switch-key reference, so a nested switch-key or relay
+// launch would send the outer session's device token.
 func (p *Pi) childEnv(l *piLaunch) []string {
 	return launch.ChildEnv([]string{piCredentialCommandEnv}, p.envVars(l))
 }
@@ -221,12 +234,13 @@ func (p *Pi) childEnv(l *piLaunch) []string {
 // envVars is the environment Pi is launched with, before the inherited
 // variables are merged in.
 //
-// A switch-key launch carries the key under the name the sidecar's apiKey
-// points at. A device-mode launch carries no key: the extension it loads runs
-// `prizmal auth token` whenever Pi needs the credential, so the variables name
-// the command that prints a fresh device token and the config the provider was
-// built from. Nothing here holds key material, and nothing the Switch would
-// take as a fixed credential reaches the child.
+// Every mode carries the provider config, one JSON object naming the endpoint,
+// the model rows, and either the key's variable or the credential command.
+// A switch-key launch carries the key under the name that config points at. A
+// device-mode launch carries no key: the extension it loads runs `prizmal auth
+// token` whenever Pi needs the credential, so the variables name the command
+// that prints a fresh device token. Nothing here holds key material, and
+// nothing the Switch would take as a fixed credential reaches the child.
 //
 // The command is a separate prizmal process, and it resolves the Switch host
 // from scratch: --url, then $PRIZMAL_SWITCH_URL, then the config file, then
@@ -244,13 +258,13 @@ func (p *Pi) envVars(l *piLaunch) []string {
 	if l == nil || !l.device {
 		env := []string{envconfig.KeyEnvVar + "=" + envconfig.APIKey(), version}
 		if l != nil {
-			env = append(env, piDeviceConfigEnv+"="+l.configPath, piAgentDirEnv+"="+l.agentDir)
+			env = append(env, piProviderEnv+"="+l.providerConfig, piAgentDirEnv+"="+l.agentDir)
 		}
 		return env
 	}
 	return claude.EnsureHelperBaseURL([]string{
 		piCredentialCommandEnv + "=" + piCredentialCommand(),
-		piDeviceConfigEnv + "=" + l.configPath,
+		piProviderEnv + "=" + l.providerConfig,
 		piAgentDirEnv + "=" + l.agentDir,
 		version,
 	}, envconfig.BaseURL())
@@ -267,7 +281,8 @@ func ensureNpmInstalled() error {
 // the prizmal provider selection, then the user's passthrough args.
 //
 // Every launch loads the extension by path, and the extension registers the
-// provider from the sidecar written beside it, so the provider exists for the
+// provider from the environment variable written for it, so the provider exists
+// for the
 // life of the child and nothing depends on the user's models.json.
 //
 // When the user's args already select a provider — --provider (pi spells it
@@ -1065,7 +1080,8 @@ func createConfig(model launch.LaunchModel) map[string]any {
 // and no launch to set one, so a "$PRIZMAL_CLIENT_VERSION" value there fails
 // every request: Pi 1.6.0 refuses to send a request whose referenced variable
 // is unset. An entry an older build wrote therefore loses the header here, and
-// the launch sends the version itself, from the sidecar it writes per session.
+// the launch sends the version itself, from the provider config it hands the
+// child per session.
 func withoutClientVersionHeader(existing any) map[string]any {
 	headers := map[string]any{}
 	if current, ok := existing.(map[string]any); ok {
