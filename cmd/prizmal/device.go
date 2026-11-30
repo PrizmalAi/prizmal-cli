@@ -311,7 +311,11 @@ func loadCachedToken() *device.CachedToken {
 func cmdLogin(cmd *cobra.Command, _ []string) error {
 	flagURL, _ := cmd.Flags().GetString("url")
 	flagKey, _ := cmd.Flags().GetString("api-key")
-	if err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url")); err != nil {
+	profileName, err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url"))
+	if err != nil {
+		return err
+	}
+	if err := loginProfileRefusal(profileName); err != nil {
 		return err
 	}
 	if err := loginProfileRefusal(envconfig.Profile()); err != nil {
@@ -380,7 +384,7 @@ func cmdLogin(cmd *cobra.Command, _ []string) error {
 func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 	flagURL, _ := cmd.Flags().GetString("url")
 	flagKey, _ := cmd.Flags().GetString("api-key")
-	if err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url")); err != nil {
+	if _, err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url")); err != nil {
 		return err
 	}
 	profileName := envconfig.Profile()
@@ -476,34 +480,48 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 // the default URL: signing in would otherwise approve a non-production device
 // on the production page, the exact wrong answer when the file's base_url was
 // unreadable.
-func applyURLPrecedence(flagURL, flagKey string, flagURLSet bool) error {
+func applyURLPrecedence(flagURL, flagKey string, flagURLSet bool) (string, error) {
 	cfg, err := readConfig()
 	if err != nil {
-		return fmt.Errorf("could not read the config file: %w", err)
+		return "", fmt.Errorf("could not read the config file: %w", err)
 	}
 	profileName, err := config.SelectProfile(cfg, "", os.Getenv(envconfig.ProfileEnvVar))
 	if err != nil {
-		return err
+		return "", err
 	}
 	envconfig.SetProfile(profileName)
-	if profileName != config.DefaultProfileName && cfg.Settings(profileName).BaseURL == "" {
-		return fmt.Errorf("profile %q names no Switch: set base_url in its entry in %s", profileName, config.PrizmalFileName)
+	envconfig.SetSealed(profileName != config.DefaultProfileName)
+	settings := cfg.Settings(profileName)
+	if profileName != config.DefaultProfileName && settings.BaseURL == "" {
+		return "", fmt.Errorf("profile %q names no Switch: set base_url in its entry in %s", profileName, config.PrizmalFileName)
 	}
 	if err := checkBaseURLSources(cfg, profileName, flagURLSet, flagURL); err != nil {
-		return err
+		return "", err
+	}
+	if err := sealProfile(profileName, settings, flagKey != "", flagURLSet, flagURL); err != nil {
+		return "", err
+	}
+	if profileName != config.DefaultProfileName && settings.DeviceLogin && settings.APIKey == nil {
+		return "", profileDeviceLoginUnread(profileName)
 	}
 	envconfig.SetBaseURL(flagURL)
 	envconfig.SetAPIKey(flagKey)
-	settings := cfg.Settings(profileName)
 	if settings.BaseURL != "" {
 		envconfig.SetConfigBaseURL(settings.BaseURL)
 	}
-	if flagKey == "" && envconfig.EnvAPIKey() == "" && settings.APIKey != nil {
+	if profileName == config.DefaultProfileName {
+		if flagKey == "" && envconfig.EnvAPIKey() == "" && settings.APIKey != nil {
+			if resolved, err := settings.APIKey.Resolve(); err == nil {
+				envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
+			}
+		}
+	} else if settings.APIKey != nil {
 		if resolved, err := settings.APIKey.Resolve(); err == nil {
 			envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
 		}
 	}
-	return nil
+	announceProfileSeal(profileName)
+	return profileName, nil
 }
 
 // deviceName is the label offered to the consent page, from the machine's

@@ -87,7 +87,9 @@ file's active_profile, then the default profile choose it. The default
 profile is the top level of ~/.prizmal/config.json, so a machine that adds no
 profile behaves as it always has. A named profile lives under "profiles",
 names its own Switch, credential, default model and harness arguments, and
-the profile list command prints them.
+the profile list command prints them. It reads only its own credential:
+--api-key is refused, $PRIZMAL_SWITCH_KEY is not read, and --url or
+$PRIZMAL_SWITCH_URL must name the profile's own Switch.
 
 The provider URL is resolved from (in order):
   1. the --url flag
@@ -167,11 +169,16 @@ Examples:
 				return err
 			}
 			envconfig.SetProfile(profileName)
+			envconfig.SetSealed(profileName != config.DefaultProfileName)
 			if !restores {
 				if profileName != config.DefaultProfileName && cfg.Settings(profileName).BaseURL == "" {
 					return fmt.Errorf("profile %q names no Switch: set base_url in its entry in %s", profileName, config.PrizmalFileName)
 				}
 				if err := checkBaseURLSources(cfg, profileName, cmd.Flags().Changed("url"), url); err != nil {
+					return err
+				}
+				if err := sealProfile(profileName, cfg.Settings(profileName),
+					cmd.Flags().Changed("api-key"), cmd.Flags().Changed("url"), url); err != nil {
 					return err
 				}
 			}
@@ -241,18 +248,33 @@ Examples:
 				envconfig.SetConfigBaseURL(settings.BaseURL)
 			}
 
-			// API key precedence: --api-key > $PRIZMAL_SWITCH_KEY > the
-			// selected profile's api_key (resolved), the same order the URL
-			// follows. A key that a higher source already supplies is not
-			// resolved at all, so a command-form api_key does not run when the
-			// flag or the environment wins. announceKeySource tells the
-			// operator which source won.
-			if apiKey == "" && envconfig.EnvAPIKey() == "" && settings.APIKey != nil {
+			// API key precedence: for the default profile, --api-key, then
+			// $PRIZMAL_SWITCH_KEY, then the file's api_key (resolved), the same
+			// order the URL follows. A key that a higher source already supplies
+			// is not resolved at all, so a command-form api_key does not run when
+			// the flag or the environment wins. A named profile reads only its
+			// own api_key: the seal in envconfig refuses the other sources, so
+			// the profile's key is resolved here and announced as the profile's.
+			if profileName == config.DefaultProfileName {
+				if apiKey == "" && envconfig.EnvAPIKey() == "" && settings.APIKey != nil {
+					resolved, err := settings.APIKey.Resolve()
+					if err != nil {
+						return err
+					}
+					envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
+				}
+			} else if settings.APIKey != nil {
 				resolved, err := settings.APIKey.Resolve()
 				if err != nil {
 					return err
 				}
 				envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
+			}
+			if !restores && (listFlag || pickFlag || len(args) > 0) {
+				announceProfileSeal(profileName)
+			}
+			if !restores && profileName != config.DefaultProfileName && settings.DeviceLogin && settings.APIKey == nil {
+				return profileDeviceLoginUnread(profileName)
 			}
 
 			// Device mode: an enrolled device key becomes the credential when

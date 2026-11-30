@@ -43,6 +43,7 @@ var (
 	relayURL     string
 	relayKey     string
 	profile      string
+	sealed       bool
 	configSource = KeySourceConfig
 )
 
@@ -149,6 +150,23 @@ func Profile() string {
 	return profile
 }
 
+// SetSealed marks the process as running a named profile, whose credential is
+// its own. While it is on, the flag, a pasted key and $PRIZMAL_SWITCH_KEY are
+// not read: a key exported for one deployment must not authenticate a launch
+// aimed at another.
+func SetSealed(on bool) {
+	mu.Lock()
+	defer mu.Unlock()
+	sealed = on
+}
+
+// Sealed reports whether the process runs a named profile.
+func Sealed() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return sealed
+}
+
 // RelayMode reports whether harness-facing URL and key reads use the relay.
 func RelayMode() bool {
 	mu.RLock()
@@ -240,6 +258,16 @@ func resolveAPIKey() (string, KeySource) {
 	if relayActive {
 		return relay, KeySourceRelay
 	}
+	// A named profile's credential is the one its entry holds, and nothing
+	// else. The seal outranks device mode as well as the flag and the
+	// environment: a named profile's device login has a key of its own, and the
+	// machine's default device must never speak for it.
+	if sealed {
+		if cfg != "" {
+			return cfg, cfgSource
+		}
+		return "", KeySourceNone
+	}
 	// Device mode outranks every switch-key source. An enrolled device is the
 	// credential the tenant approved; a stale $PRIZMAL_SWITCH_KEY exported in
 	// the shell must not silently take its place and route the session under a
@@ -309,6 +337,45 @@ func baseURL(useRelay bool) string {
 		return cfg
 	}
 	return DefaultURL
+}
+
+// SameBaseURL reports whether a and b name the same Switch. The comparison
+// ignores a trailing slash, the case of the scheme and host, and the default
+// port for the scheme, so a value the operator spelled slightly differently
+// still counts as the profile's own endpoint.
+func SameBaseURL(a, b string) bool {
+	ua, err := parseBase(a)
+	if err != nil {
+		return false
+	}
+	ub, err := parseBase(b)
+	if err != nil {
+		return false
+	}
+	return sameSwitch(ua, ub)
+}
+
+// sameSwitch compares two parsed Switch URLs by the parts that name a
+// deployment: scheme, host, port and path.
+func sameSwitch(a, b *url.URL) bool {
+	if !strings.EqualFold(a.Scheme, b.Scheme) || !strings.EqualFold(a.Hostname(), b.Hostname()) {
+		return false
+	}
+	if effectivePort(a) != effectivePort(b) {
+		return false
+	}
+	return strings.TrimRight(a.Path, "/") == strings.TrimRight(b.Path, "/")
+}
+
+// effectivePort is the port that tells two deployments apart, with the default
+// port of the scheme written as none.
+func effectivePort(u *url.URL) string {
+	port := u.Port()
+	if (strings.EqualFold(u.Scheme, "https") && port == "443") ||
+		(strings.EqualFold(u.Scheme, "http") && port == "80") {
+		return ""
+	}
+	return port
 }
 
 // Host returns the provider base URL as a *url.URL. CheckBaseURL refuses a

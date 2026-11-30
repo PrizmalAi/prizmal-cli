@@ -99,6 +99,8 @@ The default profile is the top level of `~/.prizmal/config.json`, so a machine t
 }
 ```
 
+A named profile reads only its own credential. `--api-key` is refused and `$PRIZMAL_SWITCH_KEY` is not read while one runs, so a key exported for one deployment cannot authenticate a launch aimed at another. The `api_key` field's env form reads that variable and nothing else: when it is unset, the launch stops rather than falling back to another key. `--url` and `$PRIZMAL_SWITCH_URL` must name the profile's own `base_url`, and a value that names another Switch is refused with both URLs named. The default profile keeps every override, so `prizmal --profile default --url https://api.example.test claude` is how a launch reaches another Switch with them.
+
 A launch pins the profile it selected in the harness environment as `PRIZMAL_PROFILE`, so the credential helper it spawns resolves the same profile after you switch the active one. `prizmal profile use default` removes `active_profile`, because the default profile is what its absence means.
 
 ## Credentials
@@ -142,7 +144,7 @@ The key is stored as **plain text by default**. This matches how the downstream 
 
 ### Precedence
 
-The API key resolves in this order: `--api-key` flag, then `$PRIZMAL_SWITCH_KEY`, then the selected profile's `api_key` (resolved per its form). The URL follows the same order: `--url`, then `$PRIZMAL_SWITCH_URL`, then the selected profile's `base_url`. The default profile's members are the file's top level, so a machine that adds no profile reads exactly the file it always did. An exported variable is the more specific choice, so it takes precedence over the file. A URL in any of the three must carry an `http://` or `https://` scheme and a host; `prizmal` refuses a malformed one and names the source and the value, because falling back to the default Switch would send your key to a host you did not name. When the flag or the variable supplies the key, `prizmal` doesn't resolve the file's `api_key`, and a `command` form doesn't run. A launch announces the source it used on stderr:
+For the default profile, the API key resolves in this order: `--api-key` flag, then `$PRIZMAL_SWITCH_KEY`, then the file's `api_key` (resolved per its form). The URL follows the same order: `--url`, then `$PRIZMAL_SWITCH_URL`, then the file's `base_url`. The default profile's members are the file's top level, so a machine that adds no profile reads exactly the file it always did. A named profile reads only its own `api_key` and belongs to its own `base_url`: the flag and the variable are refused rather than ignored, and `$PRIZMAL_SWITCH_KEY` is not read. An exported variable is the more specific choice, so it takes precedence over the file. A URL in any of the three must carry an `http://` or `https://` scheme and a host; `prizmal` refuses a malformed one and names the source and the value, because falling back to the default Switch would send your key to a host you did not name. When the flag or the variable supplies the key, `prizmal` doesn't resolve the file's `api_key`, and a `command` form doesn't run. A launch announces the source it used on stderr:
 
 ```
 using api key from: --api-key
