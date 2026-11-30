@@ -1,10 +1,10 @@
 /**
- * Prizmal Switch extension for Pi: the device-token provider and the turn
- * charge.
+ * Prizmal Switch extension for Pi: the provider and the turn charge.
  *
- * Every launch loads this file. A device launch also registers the provider
- * below; a switch-key launch keeps the provider from models.json and gets only
- * the turn charge.
+ * Every launch loads this file, and every launch registers the provider below
+ * from the launch environment: PRIZMAL_PI_PROVIDER holds the endpoint, the
+ * model rows and the credential reference, so no launch writes a provider
+ * into a configuration file, the user's own models.json least of all.
  *
  * The turn charge: Pi prices a turn from per-token rates in models.json, and
  * the Switch's router picks the serving model per turn, so no rate is right.
@@ -14,17 +14,17 @@
  *
  * A machine signed in with a device key holds no switch key: the CLI mints a
  * short-lived device token from ~/.prizmal/device.key and must mint a new one
- * as the old expires. This extension registers the Switch as a provider whose
- * apiKey is a command, the CLI's device-token helper, which Pi runs whenever it
- * needs the credential. The command prints a fresh token, so a session that
- * outlives one token keeps working without a local proxy or any other
- * long-lived helper.
+ * as the old expires. For that launch the provider's apiKey is a command, the
+ * CLI's device-token helper, which Pi runs whenever it needs the credential.
+ * The command prints a fresh token, so a session that outlives one token keeps
+ * working without a local proxy or any other long-lived helper. A switch-key
+ * launch instead names the environment variable its key rides in, which is the
+ * same "$NAME" reference a models.json entry uses.
  *
- * The launch writes this file and hands Pi its path with --extension, along
- * with prizmal-device.json next to it, which carries the endpoint and models
- * for this launch.
+ * The launch writes this file and hands Pi its path with --extension, and puts
+ * the provider it registers in PRIZMAL_PI_PROVIDER, which this file reads from
+ * its own process.
  */
-import { readFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 /**
@@ -35,17 +35,20 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
  */
 const piCommandEnvVar = "PRIZMAL_PI_CREDENTIAL_COMMAND";
 
-/** Shape of the sidecar file the launch writes beside this extension. */
+/** Shape of the provider config the launch puts in this process's environment. */
 type PrizmalLaunchConfig = {
   providerID: string;
   providerName: string;
   baseURL: string;
   headers?: Record<string, string>;
+  /** "$NAME" reference to the switch key, absent in a device-mode launch. */
+  apiKey?: string;
   models: PrizmalModel[];
 };
 
 type PrizmalModel = {
   id: string;
+  name?: string;
   contextWindow: number;
   maxTokens: number;
   reasoning?: boolean;
@@ -146,16 +149,17 @@ export default function (pi: ExtensionAPI) {
     // Leave the cost at Pi's own figure.
   }
 
-  const configPath = process.env.PRIZMAL_PI_CONFIG;
-  if (!configPath) {
-    return;
-  }
-  const config = readLaunchConfig(configPath);
+  const config = readLaunchConfig(process.env.PRIZMAL_PI_PROVIDER);
   if (!config) {
     return;
   }
+  // A device launch hands over the credential command; a switch-key launch
+  // hands over the reference to the variable holding the key. Without either
+  // there is no credential, and registering the provider would only take the
+  // session down when Pi resolved it.
   const command = process.env[piCommandEnvVar];
-  if (!command) {
+  const apiKey = command ? `!${command}` : config.apiKey;
+  if (!apiKey) {
     return;
   }
 
@@ -163,19 +167,25 @@ export default function (pi: ExtensionAPI) {
     name: config.providerName,
     baseUrl: config.baseURL,
     api: "openai-completions",
-    // The apiKey is a command, not a fixed key. Pi runs it when it needs the
-    // credential and reads a fresh device token from stdout, so a device token
-    // that expires mid-session is replaced rather than sent again.
-    apiKey: `!${command}`,
+    // In device mode the apiKey is a command, not a fixed key. Pi runs it when
+    // it needs the credential and reads a fresh device token from stdout, so a
+    // token that expires mid-session is replaced rather than sent again. In
+    // switch-key mode it is the "$PRIZMAL_SWITCH_KEY" reference, which Pi
+    // resolves from its own environment for each request.
+    apiKey,
     // The launch's headers, such as the CLI version the Switch records.
     headers: config.headers,
     models: config.models.map(toModel),
   });
 }
 
-function readLaunchConfig(path: string): PrizmalLaunchConfig | undefined {
+/** readLaunchConfig parses the provider config the launch put in the environment. */
+function readLaunchConfig(raw: string | undefined): PrizmalLaunchConfig | undefined {
+  if (!raw) {
+    return undefined;
+  }
   try {
-    const parsed = JSON.parse(readFileSync(path, "utf-8")) as Partial<PrizmalLaunchConfig>;
+    const parsed = JSON.parse(raw) as Partial<PrizmalLaunchConfig>;
     if (!parsed.providerID || !parsed.baseURL || !Array.isArray(parsed.models)) {
       return undefined;
     }
@@ -184,6 +194,7 @@ function readLaunchConfig(path: string): PrizmalLaunchConfig | undefined {
       providerName: parsed.providerName ?? parsed.providerID,
       baseURL: parsed.baseURL,
       headers: parsed.headers,
+      apiKey: parsed.apiKey,
       models: parsed.models,
     };
   } catch {
@@ -194,7 +205,7 @@ function readLaunchConfig(path: string): PrizmalLaunchConfig | undefined {
 function toModel(model: PrizmalModel) {
   return {
     id: model.id,
-    name: model.id,
+    name: model.name ?? model.id,
     input: (model.vision ? ["text", "image"] : ["text"]) as ("text" | "image")[],
     reasoning: model.reasoning === true,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },

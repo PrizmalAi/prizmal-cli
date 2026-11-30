@@ -59,11 +59,14 @@ func TestPiModelConfigDeclaresTheLargestOutputBudget(t *testing.T) {
 	}
 }
 
-// The device-launch extension reads its window and output budget from the
-// sidecar config, so a device launch and a switch-key launch of the same model
-// size it the same way. This pins the sidecar's two numbers.
+// The extension reads its window and output budget from the provider config the
+// launch hands the child, so a device launch and a switch-key launch of the same
+// model size it the same way. This pins the config's two numbers.
 func TestPiDeviceConfigCarriesWindowAndOutputBudget(t *testing.T) {
-	data := piDeviceConfigJSON("smart", []launch.LaunchModel{{Name: "smart"}})
+	data, err := piDeviceConfigJSON("smart", []launch.LaunchModel{{Name: "smart"}}, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
 	var config struct {
 		Models []struct {
 			ID            string `json:"id"`
@@ -72,7 +75,7 @@ func TestPiDeviceConfigCarriesWindowAndOutputBudget(t *testing.T) {
 		} `json:"models"`
 	}
 	if err := json.Unmarshal(data, &config); err != nil {
-		t.Fatalf("unmarshal the sidecar config: %v", err)
+		t.Fatalf("unmarshal the provider config: %v", err)
 	}
 	if len(config.Models) != 1 {
 		t.Fatalf("models = %+v, want one", config.Models)
