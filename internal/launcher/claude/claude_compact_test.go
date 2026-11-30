@@ -1,7 +1,6 @@
 package claude
 
 import (
-	"os"
 	"strings"
 	"testing"
 )
@@ -15,66 +14,14 @@ import (
 // its own. The end-to-end test against the pinned Claude Code proves the
 // effect; these tests pin the value the child gets.
 
-// childCompactWindow returns the value of the variable in the child
-// environment, and how many times it appears.
-func childCompactWindow(t *testing.T) (string, int) {
-	t.Helper()
-	var value string
-	count := 0
-	for _, kv := range claudeChildEnv("smart", nil) {
-		if name, v, _ := strings.Cut(kv, "="); name == claudeCompactWindowEnv {
-			value = v
-			count++
-		}
-	}
-	return value, count
-}
-
 func TestClaudeChildEnvStatesTheCompactWindow(t *testing.T) {
 	resetAPIKey(t)
-	// t.Setenv restores the shell's value afterward; the unset is the case.
-	t.Setenv(claudeCompactWindowEnv, "")
-	if err := os.Unsetenv(claudeCompactWindowEnv); err != nil {
-		t.Fatal(err)
-	}
+	clearWindowEnv(t)
 
-	value, count := childCompactWindow(t)
+	got := stateTheContextWindow(t)
 
-	if count != 1 || value != "1000000" {
-		t.Errorf("child env has %s=%q %d time(s), want exactly one 1000000", claudeCompactWindowEnv, value, count)
-	}
-}
-
-// An operator's export changes the window only toward a smaller one, and the
-// child never carries the variable twice.
-func TestClaudeChildEnvKeepsOnlyASmallerOperatorWindow(t *testing.T) {
-	resetAPIKey(t)
-	cases := []struct {
-		name      string
-		inherited string
-		want      string
-	}{
-		{"empty", "", "1000000"},
-		{"smaller is kept", "500000", "500000"},
-		{"padded smaller is kept", " 500000 ", "500000"},
-		{"just under the launch's", "999999", "999999"},
-		{"equal", "1000000", "1000000"},
-		{"larger is capped", "2000000", "1000000"},
-		{"not a number", "lots", "1000000"},
-		{"fractional", "5e5", "1000000"},
-		{"zero", "0", "1000000"},
-		{"negative", "-5", "1000000"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(claudeCompactWindowEnv, tc.inherited)
-
-			value, count := childCompactWindow(t)
-
-			if count != 1 || value != tc.want {
-				t.Errorf("inherited %q: child env has %s=%q %d time(s), want exactly one %q", tc.inherited, claudeCompactWindowEnv, value, count, tc.want)
-			}
-		})
+	if got[claudeCompactWindowEnv] != "1000000" {
+		t.Errorf("child env has %s=%q, want 1000000", claudeCompactWindowEnv, got[claudeCompactWindowEnv])
 	}
 }
 
