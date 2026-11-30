@@ -117,10 +117,9 @@ func TestClaudeEveryTierStatesItsContextWindow(t *testing.T) {
 	}
 }
 
-// An operator's export moves the window only toward a smaller one, the same
-// rule the compaction threshold follows, and the child never carries the
-// variable twice.
-func TestClaudeChildEnvKeepsOnlyASmallerOperatorMaxContextWindow(t *testing.T) {
+// An operator's export moves either window only toward a smaller one, the same
+// rule for both, and the child never carries a variable twice.
+func TestClaudeChildEnvKeepsOnlyASmallerOperatorWindow(t *testing.T) {
 	resetAPIKey(t)
 	cases := []struct {
 		name      string
@@ -130,21 +129,26 @@ func TestClaudeChildEnvKeepsOnlyASmallerOperatorMaxContextWindow(t *testing.T) {
 		{"empty", "", "1000000"},
 		{"smaller is kept", "500000", "500000"},
 		{"padded smaller is kept", " 500000 ", "500000"},
+		{"just under the launch's", "999999", "999999"},
 		{"equal", "1000000", "1000000"},
 		{"larger is capped", "2000000", "1000000"},
 		{"not a number", "lots", "1000000"},
+		{"fractional", "5e5", "1000000"},
 		{"zero", "0", "1000000"},
 		{"negative", "-5", "1000000"},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(claudeMaxContextWindowEnv, tc.inherited)
+	for _, variable := range []string{claudeMaxContextWindowEnv, claudeCompactWindowEnv} {
+		for _, tc := range cases {
+			t.Run(variable+"/"+tc.name, func(t *testing.T) {
+				clearWindowEnv(t)
+				t.Setenv(variable, tc.inherited)
 
-			got := stateTheContextWindow(t)
+				got := stateTheContextWindow(t)
 
-			if got[claudeMaxContextWindowEnv] != tc.want {
-				t.Errorf("inherited %q: child env has %s=%q, want %q", tc.inherited, claudeMaxContextWindowEnv, got[claudeMaxContextWindowEnv], tc.want)
-			}
-		})
+				if got[variable] != tc.want {
+					t.Errorf("inherited %q: child env has %s=%q, want %q", tc.inherited, variable, got[variable], tc.want)
+				}
+			})
+		}
 	}
 }
