@@ -22,7 +22,30 @@ jobs:
   review:
     runs-on: ubuntu-latest
     steps:
+      # A pull request from a fork or from Dependabot never receives repository
+      # secrets, so Cite would reach the provider with an empty key, fail every
+      # file with a 401 and turn both this check and the `cite` check it posts
+      # red for a reason the pull request cannot fix. The guard records whether
+      # the key arrived and, when it did not, says in the run and in the summary
+      # why the review is skipped. With the key present the review runs as
+      # before.
+      - name: Check the review model key is available
+        id: model-key
+        shell: bash
+        env:
+          REVIEW_MODEL_API_KEY: ${{ secrets.REVIEW_MODEL_API_KEY }}
+        run: |
+          if [ -n "$REVIEW_MODEL_API_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "present=false" >> "$GITHUB_OUTPUT"
+          reason='Cite review skipped: REVIEW_MODEL_API_KEY is not available to this run (Dependabot and fork pull requests do not receive repository secrets).'
+          echo "::notice::${reason}"
+          echo "${reason}" >> "$GITHUB_STEP_SUMMARY"
+
       - name: Review this pull request with Cite
+        if: steps.model-key.outputs.present == 'true'
         uses: elecnix/cite@e790f27116e76c26aa8b4f6c6437c5bec6c5cc30 # v0.16.0
         with:
           model_api_key: ${{ secrets.REVIEW_MODEL_API_KEY }}
