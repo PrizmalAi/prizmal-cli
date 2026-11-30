@@ -230,16 +230,43 @@ func TestProfileUseDefaultWithoutAConfigFile(t *testing.T) {
 // wrote: the directory is the one the key actually landed in, which is
 // profiles/<name>/ for a named profile, not the default profile's path.
 func TestLoginNamesTheProfileKeyPath(t *testing.T) {
-	named := filepath.Join("/home/n", ".prizmal", "profiles", "staging")
+	// Pin HOME at a temp directory and keep the fixtures outside it, so the ~
+	// rewrite cannot depend on the machine the test runs on.
+	useTempHome(t)
+	named := filepath.Join(t.TempDir(), ".prizmal", "profiles", "staging")
 	line := loginKeyLine(true, named)
 	if !strings.Contains(line, filepath.Join(named, "device.key")) {
 		t.Fatalf("login line = %q, want it to name %q", line, filepath.Join(named, "device.key"))
 	}
-	def := filepath.Join("/home/n", ".prizmal")
+	def := filepath.Join(t.TempDir(), ".prizmal")
 	if got := loginKeyLine(true, def); !strings.Contains(got, filepath.Join(def, "device.key")) {
 		t.Fatalf("default login line = %q", got)
 	}
 	if got := loginKeyLine(false, named); !strings.Contains(got, "Re-approving") {
 		t.Fatalf("re-approval line = %q", got)
+	}
+}
+
+// TestInstallProfileAPIKeyTreatsAnEmptyNameAsDefault pins the normalisation an
+// empty name needs: the function's own flag check already reads it as the
+// default profile, so the announcement must not name `profile ""`.
+func TestInstallProfileAPIKeyTreatsAnEmptyNameAsDefault(t *testing.T) {
+	useTempHome(t)
+	resetDeviceModeState(t)
+	plantConfig(t, profileFile)
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	envconfig.SetConfigAPIKey("")
+	t.Cleanup(func() { envconfig.SetConfigAPIKey("") })
+	if err := installProfileAPIKey("", cfg.Settings(""), ""); err != nil {
+		t.Fatalf("installProfileAPIKey: %v", err)
+	}
+	if got := envconfig.APIKeySource(); got != envconfig.KeySourceConfig {
+		t.Fatalf("key source = %q, want %q", got, envconfig.KeySourceConfig)
+	}
+	if got := envconfig.APIKey(); got != "sk-invented-default" {
+		t.Fatalf("api key = %q, want the default profile's", got)
 	}
 }
