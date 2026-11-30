@@ -1,0 +1,114 @@
+Launch a coding-agent harness (Claude Code, Codex, OpenCode, Pi, ...) against the
+Prizmal Switch.
+
+Quick start:
+  1. prizmal login    sign in, so no key is needed
+  2. prizmal claude   launch one harness
+
+Every harness prizmal supports, and the doc for each:
+https://github.com/PrizmalAi/prizmal-cli/blob/main/README.md#supported-integrations
+
+You do not need a key: prizmal login authorizes this machine in one browser step.
+Re-running it renews an expired sign-in or replaces a revoked key, and it works
+on a machine with no browser: open the printed URL anywhere. A switch key suits
+CI and servers, where there is no browser: pass it with --api-key or
+$PRIZMAL_SWITCH_KEY, or write it into the config file.
+
+A command runs one profile: --profile, then $PRIZMAL_PROFILE, then the file's
+active_profile, then the default profile. The default is the top level of
+~/.prizmal/config.json, and a named profile under "profiles" names its own
+Switch, credential, default model and harness arguments. prizmal profile list
+prints them. A named profile reads only its own credential: --api-key is
+refused, $PRIZMAL_SWITCH_KEY is not read, --url or $PRIZMAL_SWITCH_URL must name
+the profile's own Switch, and its device login keeps device.key and token.json
+under profiles/NAME/.
+
+The key comes from one of these, and a launch prints the source it used:
+  loopback relay placeholder   the harness holds a placeholder, the relay holds the key
+  --api-key                    this launch only
+  device login                 the profile's device.key, at ~/.prizmal or
+                               profiles/NAME/; it replaces $PRIZMAL_SWITCH_KEY
+                               and the config file unless --api-key is given
+  the key you pasted           at the Sign in picker, for this launch
+  $PRIZMAL_SWITCH_KEY          the environment
+  config file                  the selected profile's api_key
+  none (unauthenticated)
+
+A remote host with no key is refused, and --allow-unauthenticated overrides the
+refusal. Loopback URLs need no key.
+
+A launch warns you under 24 hours before its sign-in deadline. A terminal launch
+after the deadline offers the Sign in picker; a script falls back to a switch key
+it holds, or stops.
+
+Credentials live in ~/.prizmal, a 0700 directory:
+  config.json  0600  the switch key of each profile, in plain text by default;
+                     api_key also takes {"env": "NAME"} or {"command": "..."}
+  device.key   0600  the profile's private key, at ~/.prizmal or profiles/NAME/;
+                     it never leaves the machine
+  token.json   0600  the profile's device token, a bearer, 10 minutes by default
+
+The base URL comes from --url, then $PRIZMAL_SWITCH_URL, then the selected profile's
+base_url, then https://api.prizmal.ai.
+
+The config file (~/.prizmal/config.json) also holds launch arguments for one
+harness, keyed by the integration's name (claude, codex, cline, kilo, opencode,
+pi). A configured flag is added to every launch of that harness, unless the
+launch already carries it:
+  {"harnesses": {"claude": {"args": "--allow-dangerously-skip-permissions"}}}
+The string is split like a shell line, so quotes keep a value together, and
+prizmal does not check the arguments against the harness.
+
+Prizmal's own flags go before the integration name. Every argument after that name
+is handed to the harness unchanged. One exception is --model / -m, which prizmal
+reads on either side for claude and codex, because prizmal owns the model choice:
+the two positions mean the same thing.
+
+--relay holds the real key in a loopback relay, and the harness holds a per-launch
+placeholder. Cline and Kilo Code always run through it.
+
+--list is the cheapest credential check. A refused key stops with the endpoint,
+the key source and the status, and a 401 means the key is not for this host.
+
+Each launch checks once a day for a newer release. Turn it off with
+"check_updates": false in the config file, or PRIZMAL_NO_UPDATE_CHECK=1.
+
+Examples:
+  prizmal --list                            # list your models
+  prizmal --model gpt-oss:20b claude        # launch Claude Code with a model
+  prizmal --pick claude                     # choose a model, and save it for every harness
+  prizmal claude --resume <session-id>      # harness flags pass straight through
+  prizmal codex -- --sandbox workspace-write
+  prizmal --url http://localhost:8080 opencode
+
+Usage:
+  prizmal [flags] [INTEGRATION] [-- EXTRA_ARGS...]
+  prizmal [command]
+
+Available Commands:
+  login       Sign in; re-run it to renew an expired sign-in or replace a revoked key
+  auth        Device credential helpers
+  profile     List the launcher profiles, or choose the active one
+  help        Help about any command
+  completion  Generate the autocompletion script for the specified shell
+
+Flags:
+      --allow-unauthenticated[=true|false]   allow an unauthenticated launch against a remote Switch
+      --api string                           wire API the harness speaks to the Switch: chat, respon
+ses or anthropic (default: the harness's own)
+  -k, --api-key string                       provider API key (or $PRIZMAL_SWITCH_KEY)
+  -h, --help[=true|false]                    help for prizmal
+  -l, --list[=true|false]                    print the models this key's tenant serves, and exit
+  -m, --model string                         model to launch with; wins over the saved default
+      --persist[=true|false]                 write the config without launching (pi, cline)
+      --pick[=true|false]                    choose and save the default model for every harness
+      --profile string                       profile to run (or $PRIZMAL_PROFILE)
+      --relay[=true|false]                   hold the real key in a loopback relay during the launch
+      --restore[=true|false]                 undo prizmal's config and exit (pi, cline, codex)
+      --subagent-model string                subagent model (Claude Code, Codex); names as --model
+  -u, --url string                           Switch URL (default https://api.prizmal.ai)
+  -v, --version[=true|false]                 version for prizmal
+  -y, --yes[=true|false]                     auto-approve confirmation prompts
+
+Use "prizmal [command] --help" for more information about a command.
+[prizmal exited 0]

@@ -2,13 +2,14 @@
 
 One command to launch a supported coding-agent harness — Claude Code, Codex, OpenCode, Pi, Cline, Kilo Code — configured to talk to the **Prizmal Switch**.
 
+## Quick start
+
+```bash
+prizmal login     # sign in, so no key is needed
+prizmal claude    # launch one harness
 ```
-prizmal claude
-prizmal codex
-prizmal opencode
-prizmal pi
-prizmal cline
-```
+
+Claude Code is one harness of six. `prizmal` alone lists them all, and [Supported integrations](#supported-integrations) names each with its doc. If `prizmal` is not on your PATH, install it first: [Install](#install).
 
 ## What it does
 
@@ -17,7 +18,8 @@ prizmal cline
 - **discover** the harness binary (PATH, `~/.local/bin`, npm/uv/bun locations) and **auto-install** it when missing,
 - **inject your provider** via the mechanism each harness supports:
   - env vars (`ANTHROPIC_BASE_URL`, `OPENAI_API_KEY`, …),
-  - config-file surgery with backup + `--restore` (Codex `config.toml` profiles, Cline, …); these files set the endpoint and model, and the key goes on the environment,
+  - config-file surgery with backup + `--restore` (Cline; `--persist` writes a Pi provider into `models.json`); these files set the endpoint and model, and the key goes on the environment,
+  - command-line overrides (Codex `-c`), which write no file,
   - inline config JSON (OpenCode),
 - **launch** the harness as a child process with your model selected.
 
@@ -101,13 +103,26 @@ The default profile is the top level of `~/.prizmal/config.json`, so a machine t
 
 A profile whose entry is `device_login` keeps its key and token under `~/.prizmal/profiles/<name>/`, so each Switch has its own device identity and its own token cache. `prizmal login --profile staging --url https://api.staging.prizmal.ai` creates the profile when it does not exist and enrolls the device for that Switch. `prizmal profile remove NAME` deletes the entry and leaves the device files in place, printing their path: deleting an enrolled credential is your call.
 
-A named profile reads only its own credential. `--api-key` is refused and `$PRIZMAL_SWITCH_KEY` is not read while one runs, so a key exported for one deployment cannot authenticate a launch aimed at another. The `api_key` field's env form reads that variable and nothing else: when it is unset, the launch stops rather than falling back to another key. `--url` and `$PRIZMAL_SWITCH_URL` must name the profile's own `base_url`, and a value that names another Switch is refused with both URLs named. The default profile keeps every override, so `prizmal --profile default --url https://api.example.test claude` is how a launch reaches another Switch with them.
+A named profile reads only its own credential. Its device login keeps `device.key` and `token.json` under `~/.prizmal/profiles/NAME/`. `--api-key` is refused and `$PRIZMAL_SWITCH_KEY` is not read while one runs, so a key exported for one deployment cannot authenticate a launch aimed at another. The `api_key` field's env form reads that variable and nothing else: when it is unset, the launch stops rather than falling back to another key. `--url` and `$PRIZMAL_SWITCH_URL` must name the profile's own `base_url`, and a value that names another Switch is refused with both URLs named. The default profile keeps every override, so `prizmal --profile default --url https://api.example.test claude` is how a launch reaches another Switch with them.
 
 A launch pins the profile it selected in the harness environment as `PRIZMAL_PROFILE`, so the credential helper it spawns resolves the same profile after you switch the active one. `prizmal profile use default` removes `active_profile`, because the default profile is what its absence means.
 
 ## Credentials
 
-A `prizmal` launch can use one of two credentials. You paste a **switch key** in, or this machine enrolls a **device key** once in your browser. The switch key is simplest, since it doesn't expire, while the device key means you don't type a secret on this machine and keeps a long harness session working without a restart.
+You do not need a key: `prizmal login` authorizes this machine, and a launch uses that credential. Choose by where you run `prizmal`:
+
+- **Device login** fits a laptop, where a browser is at hand. No secret is typed here.
+- **A switch key** fits CI and servers, where there is no browser. It does not expire.
+
+### Where credentials live
+
+Everything sits in `~/.prizmal`, mode `0700`.
+
+| File | Mode | What it holds |
+|---|---|---|
+| `config.json` | `0600` | The switch key of each profile, in plain text by default. `api_key` also takes `{"env": "NAME"}` or `{"command": "..."}` |
+| `device.key` | `0600` | The profile's private key: `~/.prizmal/device.key`, or `profiles/NAME/` for a named one. It never leaves this machine |
+| `token.json` | `0600` | The profile's device token: a bearer credential, 10 minutes by default |
 
 ### Device login
 
@@ -115,13 +130,19 @@ A `prizmal` launch can use one of two credentials. You paste a **switch key** in
 prizmal login
 ```
 
-`prizmal login` generates an ed25519 key pair at `~/.prizmal/device.key` (mode `0600`, in the `0700` directory), prints a URL and a fingerprint, opens your browser, and waits. On the consent page you confirm the fingerprint and pick a model. Then choose Allow. The CLI then polls until your tenant approves the device and stores the first device token in `~/.prizmal/token.json` (mode `0600`). There is no localhost listener, so this works over SSH: open the printed URL on any machine with a browser.
+`prizmal login` generates an ed25519 key pair in the selected profile's directory, prints a URL and a fingerprint, and waits. Press Enter to open your browser, or open the printed URL on any machine with a browser: there is no localhost listener, so this works over SSH and on a box with no browser. On the consent page you confirm the fingerprint and pick a model. Then choose Allow. The CLI polls until your tenant approves the device and stores the first device token beside the key.
 
-With profiles, each one keeps its own device key: `prizmal login --profile staging --url https://api.staging.prizmal.ai` writes `~/.prizmal/profiles/staging/device.key` and `token.json`, and a launch of that profile refreshes them. The default profile keeps `~/.prizmal/device.key`. `prizmal login` signs in the selected profile, which is the one `--profile`, `$PRIZMAL_PROFILE` or `active_profile` names.
+`--profile NAME` signs that profile in, creating it when the file does not hold it; a new profile needs `--url` or `$PRIZMAL_SWITCH_URL`. A profile that holds a switch key refuses a login: one profile holds one credential kind.
 
-Once your tenant approves a device, a launch uses it automatically. `prizmal claude` runs with an `apiKeyHelper` that refreshes the device token every few minutes, so a session keeps working across a laptop sleep and doesn't need a restart. `prizmal codex` does the same through a command-backed provider `auth`, and runs the helper again after a 401. A sign-in that a tenant's identity provider manages does not expire. Otherwise the device has a deadline, and `prizmal claude` and `prizmal codex` warn you under 24 hours before it. `prizmal login` again re-approves the same device key once the deadline passes. A launch in a terminal after the deadline shows the Sign in picker instead: sign in with your browser to re-approve the device and go on, paste a key, or use a switch key you already set. A named profile's picker offers the browser alone, because the profile holds one credential kind and a pasted key would replace the device login it was launched with. Without a terminal, the launch runs on a switch key with a warning, or stops when there is none. While the device is still approved it says so with the deadline, prints no link and exits 0, however little time is left. To push the deadline back before then, run `prizmal login --reapprove`. It prints the approval link even while the device is approved, and waits until the deadline has moved. A sign-in with no deadline has nothing to extend. A revoked device never works again. When `prizmal login` finds that its key was revoked, it asks whether to back the key up to a timestamped file next to it, then makes a new key and approves that. With no terminal, it backs the key up without asking and prints where it went.
+An enrolled device key replaces `$PRIZMAL_SWITCH_KEY` and the config file's `api_key` on every launch that can refresh one, unless you pass `--api-key`.
 
-A device token is a bearer credential that expires 10 minutes after issue, and the Switch binds it to one tenant. The private key never leaves the machine. The next refresh stops once the device is revoked, the tenant is disabled, or the member is set inactive.
+Once your tenant approves a device, a launch uses it automatically. `prizmal claude` runs with an `apiKeyHelper` that refreshes the device token, so a session keeps working across a laptop sleep and doesn't need a restart. `prizmal codex` does the same through a command-backed provider `auth`, and runs the helper again after a 401.
+
+A device's sign-in can carry a deadline, which the Switch sets. A launch warns you under 24 hours before it. After it passes, a terminal launch shows the Sign in picker: sign in with your browser to re-approve the device, paste a key, or use a switch key you already set. A named profile's picker offers the browser alone. A script falls back to a switch key it holds, or stops when there is none.
+
+`prizmal login` again re-approves the same device key, which renews an expired sign-in. While the device is still approved it says so with the deadline, prints no link and exits 0. To push the deadline back before then, run `prizmal login --reapprove`: it prints the approval link and waits until the deadline has moved, and the link still needs a browser to confirm it. A sign-in with no deadline has nothing to extend. A revoked device never works again; `prizmal login` then asks whether to back the key up to a timestamped file next to it, makes a new key, and approves that. With no terminal, it backs the key up without asking and prints where it went.
+
+A device token is a bearer credential that expires after the lifetime the Switch reports, 10 minutes by default, and the Switch binds it to one tenant. The private key never leaves the machine. The next refresh stops once the device is revoked, the tenant is disabled, or the member is set inactive.
 
 Claude Code, Pi, Codex, OpenCode, Cline and Kilo Code can refresh a device token during a session, so all six run in device mode. Each does it through a mechanism its own docs describe, under [Supported integrations](#supported-integrations). Cline and Kilo Code always start the loopback relay, without `--relay`: Cline because its provider configuration takes a fixed key, Kilo Code so its inline config never holds a token that expires.
 
@@ -148,19 +169,33 @@ The key is stored as **plain text by default**. This matches how the downstream 
 
 ### Precedence
 
-For the default profile, the API key resolves in this order: `--api-key` flag, then `$PRIZMAL_SWITCH_KEY`, then the file's `api_key` (resolved per its form). The URL follows the same order: `--url`, then `$PRIZMAL_SWITCH_URL`, then the file's `base_url`. The default profile's members are the file's top level, so a machine that adds no profile reads exactly the file it always did. A named profile reads only its own `api_key` and belongs to its own `base_url`: the flag and the variable are refused rather than ignored, and `$PRIZMAL_SWITCH_KEY` is not read. An exported variable is the more specific choice, so it takes precedence over the file. A URL in any of the three must carry an `http://` or `https://` scheme and a host; `prizmal` refuses a malformed one and names the source and the value, because falling back to the default Switch would send your key to a host you did not name. When the flag or the variable supplies the key, `prizmal` doesn't resolve the file's `api_key`, and a `command` form doesn't run. A launch announces the source it used on stderr:
+A launch prints the source of its key on stderr, and never the key. Under
+`--relay`, the harness holds the relay's placeholder, and the line names the
+credential the relay sends. The sources rank like this:
+
+1. A device login. It replaces `$PRIZMAL_SWITCH_KEY` and the config file unless `--api-key` is given.
+2. `--api-key`, for that launch only.
+3. A key pasted at the Sign in picker after a deadline.
+4. `$PRIZMAL_SWITCH_KEY`.
+5. The selected profile's `api_key`, resolved per its form.
+6. Nothing: a remote host is refused, and a loopback URL needs no key.
+
+A named profile reads only its own credential: `--api-key` is refused, `$PRIZMAL_SWITCH_KEY` is not read, and `--url` or `$PRIZMAL_SWITCH_URL` must name the profile's own Switch. Its `api_key` env form reads that variable alone, and its device login reads the key under `~/.prizmal/profiles/NAME/`.
+
+The URL resolves in a fixed order: `--url`, then `$PRIZMAL_SWITCH_URL`, then the selected profile's `base_url`, which for the default profile is the file's top level. An exported variable is the more specific choice, so it takes precedence over the file. A URL in any of the three must carry an `http://` or `https://` scheme and a host; `prizmal` refuses a malformed one and names the source and the value, because falling back to the default Switch would send your key to a host you did not name. When the flag or the variable supplies the key, `prizmal` doesn't resolve the file's `api_key`, and a `command` form doesn't run. The announcement looks like this:
 
 ```
+using api key from: device login (~/.prizmal/device.key)
 using api key from: --api-key
 using api key from: $PRIZMAL_SWITCH_KEY
 using api key from: config file (~/.prizmal/config.json)
 ```
 
-The announcement prints the source only, never the key's value, a prefix of it, its length, or a hash.
+A named profile's line names the profile, as in `profile "staging" in ~/.prizmal/config.json`. The announcement prints the source only, never the key's value, a prefix of it, its length, or a hash.
 
-For the default profile, an enrolled device key takes precedence over both the config file and `$PRIZMAL_SWITCH_KEY` on the launches device login serves — `claude`, `pi`, `codex`, `opencode`, `cline`, `kilo`, `--list`, and a model pick — since it is the credential your tenant approved for this machine. `--api-key` and `--url` still win for one launch, so you can use a switch key on a device-signed machine. A named profile does not take this chain: it reads the credential its own entry names, which is its device key under `profiles/<name>/` or its `api_key`.
+For the default profile, an enrolled device key takes precedence over both the config file and `$PRIZMAL_SWITCH_KEY` on the launches device login serves — `claude`, `pi`, `codex`, `opencode`, `cline`, `kilo`, `--list`, and a model pick — since it is the credential your tenant approved for this machine. `--api-key` and `--url` still win for one launch, so you can use a switch key on a device-signed machine.
 
-`prizmal login` prints nothing on stdout. It signs in and exits. `prizmal auth token` is the internal helper command Claude Code, Pi and Codex run for a device token: it prints one token on stdout and nothing else, and you don't run it by hand.
+`prizmal login` prints nothing on stdout. It signs in and exits. `prizmal auth token` is the internal helper the harnesses run for a device token: it prints one token on stdout and nothing else, and you don't run it by hand. It needs a device key, so it works on a machine that ran `prizmal login`. A CI machine holds no device key: give it a switch key in `$PRIZMAL_SWITCH_KEY` instead.
 
 `--list` skips the announcement. Its output is the answer, and the line only gets in the way.
 
@@ -179,7 +214,7 @@ A launch that already has its model continues after the warning, without the ext
 | Integration | Harness | Key wiring | Docs |
 |---|---|---|---|
 | `claude` | Claude Code | `ANTHROPIC_AUTH_TOKEN` (`ANTHROPIC_API_KEY` is emptied) | [docs/claude-code.md](docs/claude-code.md) |
-| `codex` | OpenAI Codex CLI | `OPENAI_API_KEY` + `model_providers.<profile>` TOML. In device mode, `model_providers.<profile>.auth` runs `prizmal auth token` instead, and no key is set | [docs/codex.md](docs/codex.md) |
+| `codex` | OpenAI Codex CLI | `OPENAI_API_KEY` plus the `model_providers.prizmal` settings, passed as `-c` overrides so no file changes. In device mode, `model_providers.prizmal.auth` runs `prizmal auth token` instead, and no key is set | [docs/codex.md](docs/codex.md) |
 | `opencode` | OpenCode | `provider.prizmal.options.apiKey` in the inline config; a device login instead loads a plugin that runs `prizmal auth token` before each request | [docs/opencode.md](docs/opencode.md) |
 | `kilo` | Kilo Code | `provider.prizmal.options.apiKey` in the inline config `KILO_CONFIG_CONTENT`, which holds a per-launch placeholder; the launch always starts a loopback relay that holds the credential, so a device login refreshes per request; `--api responses` or `--api anthropic` picks another wire API | [docs/kilo.md](docs/kilo.md) |
 | `cline` | Cline | `OPENAI_API_KEY`, which Cline reads when `providers.openai-compatible.settings` has no `apiKey`; the launch points its provider at a per-session loopback relay that holds the credential, so the `/model` picker lists your names and a device login refreshes per request. The launch also installs a local `prizmal_search` plugin that adds `prizmal_search__search`. Provider state goes under the data directory that `--data-dir` or `CLINE_DATA_DIR` sets | [docs/cline.md](docs/cline.md) |
@@ -196,7 +231,9 @@ A `codex` launch gives Codex its own system prompt. It reads the prompt of the i
 | Command | What it does |
 |---|---|
 | `prizmal [flags] INTEGRATION` | Launch an integration (the default command) |
-| `prizmal login` | Approve this machine in your browser, or re-approve the device key it already has |
+| `prizmal login` | Sign in through your browser; re-run it to renew an expired sign-in or replace a revoked key |
+| `prizmal login --profile NAME` | Sign a named profile in, creating it; a new profile needs `--url` |
+| `prizmal login --reapprove` | Push the sign-in deadline back now; the printed link still needs a browser to confirm |
 | `prizmal auth token` | Print one device token on stdout (the Claude Code `apiKeyHelper`; internal) |
 | `prizmal profile list` | Print the profiles in the config file, the active one starred |
 | `prizmal profile use NAME` | Make NAME the profile a bare command runs |
@@ -208,18 +245,18 @@ A `codex` launch gives Codex its own system prompt. It reads the prompt of the i
 prizmal [flags] [INTEGRATION] [-- EXTRA_ARGS...]
 
 Flags:
-      --allow-unauthenticated  allow an unauthenticated launch against a remote Switch (debugging only)
+      --allow-unauthenticated  allow an unauthenticated launch against a remote Switch
       --api string             wire API the harness speaks to the Switch: chat, responses or anthropic (default: the harness's own)
   -k, --api-key string         provider API key (or $PRIZMAL_SWITCH_KEY)
-  -l, --list                   print the models this switch key's tenant serves, and exit
-  -m, --model string           model to launch with (defaults to the saved default_model)
-      --pick                   choose a model from this switch key's tenant, and save it as the default
+  -l, --list                   print the models this key's tenant serves, and exit
+  -m, --model string           model to launch with; wins over the saved default
+      --pick                   choose and save the default model for every harness
       --profile string         profile to run (or $PRIZMAL_PROFILE)
-      --persist                write the integration configuration without launching (persistent until --restore)
-      --relay                  route the launched harness through a per-session loopback relay
-      --restore                restore the integration's original configuration and exit
-      --subagent-model string  model for subagents, which default to the session model (Claude Code and Codex)
-  -u, --url string             provider base URL (or $PRIZMAL_SWITCH_URL)
+      --persist                write the config without launching (pi, cline)
+      --relay                  hold the real key in a loopback relay during the launch
+      --restore                undo prizmal's config and exit (pi, cline, codex)
+      --subagent-model string  subagent model (Claude Code, Codex); names as --model
+  -u, --url string             Switch URL (default https://api.prizmal.ai)
   -v, --version                print the version
   -y, --yes                    auto-approve confirmation prompts
 ```
@@ -230,7 +267,7 @@ Examples:
 # Launch Claude Code against the Prizmal Switch
 prizmal claude
 
-# Choose a model from the menu, and save the choice as the default
+# Choose a model from the menu, and save it as the default for every harness
 # (a pick without --pick runs once; ctrl+s in the menu saves it)
 prizmal --pick claude
 
@@ -249,10 +286,10 @@ prizmal claude --settings ./my-claude-settings.json
 # Codex, with the old `--` separator still accepted
 prizmal codex -- --sandbox workspace-write
 
-# Persist configuration only (no launch)
+# Persist configuration only (no launch). Only harnesses that write a config take it
 prizmal --persist cline
 
-# Undo config changes made by a previous launch (see the harness's doc)
+# Undo config changes made by a previous launch (pi, cline, codex; see the harness's doc)
 prizmal --restore codex
 
 # See which models your switch key can route to. The Switch resolves the list
@@ -286,19 +323,31 @@ Each harness labels the tier rows in its own words, and every row sends the tier
 
 pi, OpenCode and Cline show your models by name, with no tier rows. A tenant whose Switch reports no tier gets its models by name in every harness.
 
-`prizmal` never writes your key to disk for any of the five harnesses. It sets the key on the launched process's environment, and the config files it writes refer to that variable. Each harness's doc lists the variable. When the harness exits, the key goes with its process, and a plain launch also removes a key that an older `prizmal` wrote into one of those files.
+`prizmal` never writes your key to disk for any of the harnesses. It sets the key on the launched process's environment, and the config files it writes refer to that variable. Each harness's doc lists the variable. When the harness exits, the key goes with its process, and a plain launch also removes a key that an older `prizmal` wrote into one of those files.
 
 Pass extra arguments for the harness after the integration name. prizmal's
 own flags come before the name (see the Usage block above) and every
 argument after it is handed to the harness unchanged, so `claude --resume
 <session-id>` and any other harness flag need no separator. The `--`
 separator is still accepted and consumed, and everything after it passes
-through the same way. The exception is Claude Code's `--settings`: a launch merges it into the settings it builds itself, because Claude Code keeps only one and the launch's own settings are what make the session work (see [the Claude Code doc](docs/claude-code.md)).
+through the same way. The exception is `--model`/`-m`, which a `claude` or `codex`
+launch reads on either side of the integration name: prizmal owns the model
+choice, so the two positions mean the same thing. The other exception is Claude
+Code's `--settings`: a launch merges it into the settings it builds itself,
+because Claude Code keeps only one and the launch's own settings are what make
+the session work (see [the Claude Code doc](docs/claude-code.md)).
+
+`--persist` and `--restore` act only where `prizmal` writes a config file: `pi`
+and `cline`. A pi launch writes none, so `--persist pi` writes the provider into
+`models.json`, and `--restore pi` takes it back. `--restore` also removes a
+`codex` profile that an older `prizmal` wrote. Claude Code, OpenCode and Kilo
+Code take their settings from the launch and write no file.
 
 A launch always runs a real model. It takes the model from `--model`, from the
 default an earlier `--pick` saved, or from the interactive picker when neither
-supplies one. A model chosen in the picker during a plain launch runs that
-launch only. Press `ctrl+s` in the picker, or pass `--pick`, to save the choice
+supplies one. `--pick` saves one default, and every harness uses it when no
+`--model` names another. A model chosen in the picker during a plain launch runs
+that launch only. Press `ctrl+s` in the picker, or pass `--pick`, to save the choice
 as the default. The first save creates `~/.prizmal/config.json` if the machine
 has none, such as one that signed in with `prizmal login`, and the file holds
 the default alone. The device key stays the credential. A saved default skips
@@ -320,11 +369,17 @@ Sol, Terra, Luna and Astra, which the launch sends as the tier's alias. The
 Switch routes the alias only, so a Codex word typed outside `prizmal` routes
 nowhere.
 
+`--subagent-model` takes the same names as `--model`, for the subagents of a
+Claude Code or Codex session. A name that is not in the list only prints a
+warning before the launch sends it.
+
 `--list` prints each of your models once, under its own name. An alias that
 routes to one of them, such as the legacy `claude-tier-opus`, is missing from
 the list and still works with `--model`. The launch prints a warning for a
 name missing from the list, then sends the name you pass. The Switch returns
-its own error for a name it does not route.
+its own error for a name it does not route. `--list` is also the cheapest
+credential check: a refused key stops with the endpoint, the key source and the
+status, and a `401` means the key belongs to another host.
 
 Backups of any modified config files are kept in `~/.prizmal/backup/`.
 Each launch, `--persist` and `--restore` deletes any backup there that
