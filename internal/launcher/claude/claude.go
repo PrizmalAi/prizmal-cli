@@ -356,9 +356,12 @@ func (c *Claude) envVars() []string {
 // operator's shell for Anthropic itself must not ride along and re-route a
 // launch the operator did not aim at Anthropic.
 //
-// CLAUDE_CODE_AUTO_COMPACT_WINDOW is in the list too, and the CLI also sets it
-// for real, from claudeCompactWindowValue: the child sees the launch's window,
-// or a lower one the operator exported, never an inherited value as it came.
+// CLAUDE_CODE_MAX_CONTEXT_TOKENS and CLAUDE_CODE_AUTO_COMPACT_WINDOW are in the
+// list too, and the CLI also sets both for real, from claudeWindowValue: the
+// child sees the launch's window, or a lower one the operator exported, never
+// an inherited value as it came. An inherited
+// CLAUDE_CODE_MAX_CONTEXT_TOKENS would otherwise restate, or shrink, the window
+// of a launch the operator did not aim it at.
 //
 // ANTHROPIC_DEFAULT_OPUS_MODEL and CLAUDE_CODE_SUBAGENT_MODEL are in this list
 // and are also the two variables the CLI sets for real, from claudeChildEnv
@@ -376,6 +379,7 @@ var claudeInheritedModelVars = []string{
 	"ANTHROPIC_MODEL",
 	"ANTHROPIC_SMALL_FAST_MODEL",
 	"CLAUDE_CODE_SUBAGENT_MODEL",
+	claudeMaxContextWindowEnv,
 	claudeCompactWindowEnv,
 	"ANTHROPIC_AUTH_TOKEN",
 }
@@ -391,9 +395,13 @@ func claudeChildEnv(model string, rows []launch.ModelRow) []string {
 	// The launch's own variables are collected first so ChildEnv can skip
 	// every inherited name they define.
 	fixed := (&Claude{}).envVars()
-	// The compaction window: without it Claude Code never compacts these
-	// launches (claude_compact.go says why).
-	fixed = append(fixed, claudeCompactWindowEnv+"="+claudeCompactWindowValue(os.Getenv(claudeCompactWindowEnv)))
+	// The window itself, and the threshold the session compacts at. The
+	// first answers the 200k Claude Code assumes for a model name its
+	// catalogue lacks, which a resumed session resolves from the bare name in
+	// its transcript; the second turns its compaction check on
+	// (claude_compact.go says why both are needed).
+	fixed = append(fixed, claudeMaxContextWindowEnv+"="+claudeWindowValue(os.Getenv(claudeMaxContextWindowEnv)))
+	fixed = append(fixed, claudeCompactWindowEnv+"="+claudeWindowValue(os.Getenv(claudeCompactWindowEnv)))
 	// Claude Code builds the /model picker's Default row from the Opus tier,
 	// and ANTHROPIC_DEFAULT_OPUS_MODEL is the first place it reads that tier
 	// from. The settings JSON has no field for the row's text. Unset, the row

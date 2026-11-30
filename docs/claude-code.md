@@ -55,6 +55,8 @@ CLAUDE_CODE_ATTRIBUTION_HEADER=0 \
 DISABLE_ERROR_REPORTING=1 \
 DISABLE_FEEDBACK_COMMAND=1 \
 CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1 \
+CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000 \
+CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000 \
 claude
 ```
 
@@ -68,6 +70,8 @@ The first two variables connect Claude Code to the Switch. The others match what
 | `ENABLE_TOOL_SEARCH=true` | Claude Code turns tool search off for any host other than Anthropic's. Without it, each request sends the full tool list. |
 | `ENABLE_CLAUDEAI_MCP_SERVERS=false` | Hides the startup warning about claude.ai connectors, which need a claude.ai login that this launch doesn't use. |
 | `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, `DISABLE_ERROR_REPORTING=1`, `DISABLE_FEEDBACK_COMMAND=1`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1` | Turn off the attribution header, error reports to Anthropic, `/feedback`, and the feedback survey. |
+| `CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000` | The window Claude Code budgets. Without it a model name its catalogue lacks is 200k, and a resumed session resolves its window from the bare name in its transcript. [Auto-compaction](#auto-compaction) says why. |
+| `CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000` | The threshold a session compacts at. |
 
 Claude Code flags work as usual, so `claude --resume <session-id>` goes after `claude` on the last line.
 
@@ -103,15 +107,17 @@ Include a row only for a tier your tenant holds. Then add `--settings prizmal-cl
 
 ### Auto-compaction
 
-A model name `prizmal claude` spells, with its `[1m]` suffix and your tenant's own names, is one Claude Code's model catalogue does not carry. For such a name Claude Code skips auto-compaction on its own: it waits for the endpoint to refuse the request, and a session stalls at the provider's limit. So the launch sets `CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000`, which tells Claude Code the window and turns its threshold check on. Claude Code then compacts a session at 967000 counted tokens, which is the window less its 20000-token output budget and a 13000-token margin.
+A model name `prizmal claude` spells, with its `[1m]` suffix and your tenant's own names, is one Claude Code's model catalogue does not carry. For such a name Claude Code assumes a 200k window, and it skips auto-compaction on its own: it waits for the endpoint to refuse the request, and a session stalls at the provider's limit. So the launch states the window in two variables. `CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000` is the window itself, so the 200k assumption never applies. `CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000` is the threshold, which turns the threshold check on. Claude Code then compacts a session at 967000 counted tokens, which is the window less its 20000-token output budget and a 13000-token margin.
 
-To reproduce this without the CLI, add the variable to the command:
+Both are needed, because Claude Code takes the smaller of the model's window and the threshold: the threshold variable lowers a window and never raises one. The window variable is what a resumed session needs. Claude Code resolves a session's window from the model name it is running, and a resumed session runs the name recorded in its transcript. A transcript written before a launch spelled a name with `[1m]` replays the bare name, which is not in Claude Code's catalogue, so that session assumed 200k while its status line read 100% past it, on a tier the Switch serves at 1M. Claude Code's own warning for a name it does not know says to append `[1m]` for 1M or to set `CLAUDE_CODE_MAX_CONTEXT_TOKENS` to its real window.
+
+To reproduce this without the CLI, add both variables to the command:
 
 ```bash
-CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000 claude --model 'claude-tier-haiku[1m]'
+CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000 CLAUDE_CODE_AUTO_COMPACT_WINDOW=1000000 claude --model 'claude-tier-haiku[1m]'
 ```
 
-Set a smaller value to compact sooner. `/autocompact` does not change a window the variable sets.
+Set a smaller value to compact sooner. `/autocompact` does not change a window the variables set, and Claude Code's own window report follows `CLAUDE_CODE_MAX_CONTEXT_TOKENS`.
 
 An HTTP 400 `invalid_request_error` whose message reads `prompt is too long: N tokens > M maximum` also makes Claude Code compact and retry, whatever the window's source. That is the second guard for a conversation that grows past the window between two checks.
 
@@ -119,5 +125,5 @@ An HTTP 400 `invalid_request_error` whose message reads `prompt is too long: N t
 
 - The `/model` menu lists every model your switch key routes to. Without the CLI, it lists the rows in your settings file, or Claude Code's built-in list.
 - It sets `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` and `ANTHROPIC_DEFAULT_FABLE_MODEL` to your model for each tier your tenant does not hold, so a tier word never sends a name the Switch refuses.
-- It removes model variables such as `ANTHROPIC_MODEL` that your shell exports, so they can't change the model a launch runs. It keeps a `CLAUDE_CODE_AUTO_COMPACT_WINDOW` you export when the value is a positive number under 1000000, and sets 1000000 otherwise.
+- It removes model variables such as `ANTHROPIC_MODEL` that your shell exports, so they can't change the model a launch runs. It keeps a `CLAUDE_CODE_MAX_CONTEXT_TOKENS` or `CLAUDE_CODE_AUTO_COMPACT_WINDOW` you export when the value is a positive number under 1000000, and sets 1000000 otherwise.
 - It installs Claude Code when the `claude` binary is missing.
