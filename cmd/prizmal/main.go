@@ -30,6 +30,7 @@ import (
 	"github.com/PrizmalAi/prizmal-cli/internal/launcher/registry"
 	"github.com/PrizmalAi/prizmal-cli/internal/relay"
 	"github.com/PrizmalAi/prizmal-cli/internal/tiers"
+	"github.com/PrizmalAi/prizmal-cli/internal/update"
 )
 
 var (
@@ -67,71 +68,108 @@ const usageLine = "prizmal [flags] [INTEGRATION] [-- EXTRA_ARGS...]"
 // concluded the file held no such thing and went looking for a wrapper.
 const harnessArgsHelp = `The config file (~/.prizmal/config.json) also holds launch arguments for one
 harness, keyed by the integration's name (claude, codex, cline, kilo, opencode,
-pi), so a flag is added to every launch of that harness and is not retyped each
-time:
+pi). A configured flag is added to every launch of that harness, unless the
+launch already carries it:
   {"harnesses": {"claude": {"args": "--allow-dangerously-skip-permissions"}}}
-That string is split like a shell line, so quotes keep a value together.
-prizmal adds a configured flag only when the launch does not already carry it,
-and it does not check the arguments against the harness.
+The string is split like a shell line, so quotes keep a value together, and
+prizmal does not check the arguments against the harness.
 
 `
 
-func main() {
-	root := &cobra.Command{
-		Use:   usageLine,
-		Short: "Launch coding-agent harnesses against the Prizmal Switch",
-		Long: `Launch a coding-agent harness (Claude Code, Codex, OpenCode, Pi, ...) configured
-to use the Prizmal Switch endpoint.
+// keySourcesHelp lists every source a launch can take its key from, in the rank
+// auth_gate.go announces them. The relay placeholder leads because it hides
+// whichever credential the relay holds, device login sits above the switch-key
+// sources it replaces, and the names are the ones the announcement prints.
+const keySourcesHelp = `The key comes from one of these, and a launch prints the source it used:
+  loopback relay placeholder   the harness holds a placeholder, the relay holds the key
+  --api-key                    this launch only
+  device login                 the profile's device.key, at ~/.prizmal or
+                               profiles/NAME/; it replaces $PRIZMAL_SWITCH_KEY
+                               and the config file unless --api-key is given
+  the key you pasted           at the Sign in picker, for this launch
+  $PRIZMAL_SWITCH_KEY          the environment
+  config file                  the selected profile's api_key
+  none (unauthenticated)
 
-A command runs one profile. --profile, then $PRIZMAL_PROFILE, then the
-file's active_profile, then the default profile choose it. The default
-profile is the top level of ~/.prizmal/config.json, so a machine that adds no
-profile behaves as it always has. A named profile lives under "profiles",
-names its own Switch, credential, default model and harness arguments, and
-the profile list command prints them. It reads only its own credential:
---api-key is refused, $PRIZMAL_SWITCH_KEY is not read, and --url or
-$PRIZMAL_SWITCH_URL must name the profile's own Switch.
+`
 
-The provider URL is resolved from (in order):
-  1. the --url flag
-  2. the $PRIZMAL_SWITCH_URL environment variable
-  3. the selected profile's base_url
-  4. the default ` + envconfig.DefaultURL + `
+// credentialFilesHelp names the files a sign-in can leave behind, with the
+// mode each is written at and what each holds.
+const credentialFilesHelp = `Credentials live in ~/.prizmal, a 0700 directory:
+  config.json  0600  the switch key of each profile, in plain text by default;
+                     api_key also takes {"env": "NAME"} or {"command": "..."}
+  device.key   0600  the profile's private key, at ~/.prizmal or profiles/NAME/;
+                     it never leaves the machine
+  token.json   0600  the profile's device token, a bearer, 10 minutes by default
 
-The provider API key resolves from --api-key, then $PRIZMAL_SWITCH_KEY,
-then the selected profile's api_key, the same order the URL follows. The
-launch announces which source was used:
-  using api key from: --api-key | $PRIZMAL_SWITCH_KEY | config file (~/.prizmal/config.json) | none
-Launching against a remote host with no credential is refused; loopback
-URLs need no key, and --allow-unauthenticated overrides the refusal.
+`
 
-` + harnessArgsHelp + `Flags before the integration name are prizmal's own: --model, --profile, --url,
---api-key, --relay, --yes, --list, --restore, --persist. Every argument after the
-integration name is handed to the harness unchanged, so claude --resume
-<session-id> and any other harness flag needs no separator and can never
-be read as a prizmal flag.
+// rootHelp is the text `prizmal --help` prints above the command list. It is a
+// const of its own so a test can hold each fact it states to the code that
+// decides it: the key sources, the config keys, the file names and modes, the
+// default URL and the update-check switches.
+const rootHelp = `Launch a coding-agent harness (Claude Code, Codex, OpenCode, Pi, ...) against the
+Prizmal Switch.
 
---relay starts a loopback relay for the launch. The harness receives a random
-placeholder credential, and the relay sends the launch's real credential to the
-Switch. It stops when the harness exits. Cline and Kilo Code always run through it: Cline so its
-/model picker can list the tenant's names, Kilo Code so a device login
-refreshes per request.
+Quick start:
+  1. prizmal login    sign in, so no key is needed
+  2. prizmal claude   launch one harness
 
---list answers a different question: it prints the models this switch key's
-tenant serves, one per line, and exits without launching. It holds exactly the
-names that key can route to: the Claude tier aliases your tenant holds first,
-since those route even though the Switch does not list them, then the tenant's
-own entries.
+Every harness prizmal supports, and the doc for each:
+https://github.com/PrizmalAi/prizmal-cli/blob/main/README.md#supported-integrations
 
+You do not need a key: prizmal login authorizes this machine in one browser step.
+Re-running it renews an expired sign-in or replaces a revoked key, and it works
+on a machine with no browser: open the printed URL anywhere. A switch key suits
+CI and servers, where there is no browser: pass it with --api-key or
+$PRIZMAL_SWITCH_KEY, or write it into the config file.
+
+A command runs one profile: --profile, then $PRIZMAL_PROFILE, then the file's
+active_profile, then the default profile. The default is the top level of
+~/.prizmal/config.json, and a named profile under "profiles" names its own
+Switch, credential, default model and harness arguments. prizmal profile list
+prints them. A named profile reads only its own credential: --api-key is
+refused, $PRIZMAL_SWITCH_KEY is not read, --url or $PRIZMAL_SWITCH_URL must name
+the profile's own Switch, and its device login keeps device.key and token.json
+under profiles/NAME/.
+
+` + keySourcesHelp + `A remote host with no key is refused, and --allow-unauthenticated overrides the
+refusal. Loopback URLs need no key.
+
+A launch warns you under 24 hours before its sign-in deadline. A terminal launch
+after the deadline offers the Sign in picker; a script falls back to a switch key
+it holds, or stops.
+
+` + credentialFilesHelp + `The base URL comes from --url, then $PRIZMAL_SWITCH_URL, then the selected profile's
+base_url, then ` + envconfig.DefaultURL + `.
+
+` + harnessArgsHelp + `Prizmal's own flags go before the integration name. Every argument after that name
+is handed to the harness unchanged. One exception is --model / -m, which prizmal
+reads on either side for claude and codex, because prizmal owns the model choice:
+the two positions mean the same thing.
+
+--relay holds the real key in a loopback relay, and the harness holds a per-launch
+placeholder. Cline and Kilo Code always run through it.
+
+--list is the cheapest credential check. A refused key stops with the endpoint,
+the key source and the status, and a 401 means the key is not for this host.
+
+Each launch checks once a day for a newer release. Turn it off with
+"check_updates": false in the config file, or ` + update.OffEnv + `=1.
 
 Examples:
-  prizmal                                   # list integrations
-  prizmal --list                            # list the tenant's models
-  prizmal --pick claude                     # choose a model, and save the choice
-  prizmal --model gpt-oss:20b claude        # launch Claude Code
+  prizmal --list                            # list your models
+  prizmal --model gpt-oss:20b claude        # launch Claude Code with a model
+  prizmal --pick claude                     # choose a model, and save it for every harness
   prizmal claude --resume <session-id>      # harness flags pass straight through
-  prizmal --url http://localhost:8080 codex -- --sandbox workspace-write
-  PRIZMAL_SWITCH_URL=http://localhost:1234 prizmal opencode`,
+  prizmal codex -- --sandbox workspace-write
+  prizmal --url http://localhost:8080 opencode`
+
+func main() {
+	root := &cobra.Command{
+		Use:           usageLine,
+		Short:         "Launch coding-agent harnesses against the Prizmal Switch",
+		Long:          rootHelp,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.ArbitraryArgs,
@@ -350,7 +388,7 @@ Examples:
 	// `prizmal login` and `prizmal auth token` sit beside the launch command.
 	// They are the only two things that need the device key, and they run
 	// without a model, a catalog or a harness.
-	root.AddCommand(deviceCommands()...)
+	addDeviceCommands(root)
 	root.AddCommand(profileCommands()...)
 
 	// Flag parsing stops at the first non-flag token, the integration name,
@@ -438,28 +476,37 @@ func checkBaseURLSources(cfg *config.Config, profileName string, flagSet bool, f
 	return envconfig.CheckBaseURL(envconfig.URLSourceConfig, cfg.BaseURL)
 }
 
+// addDeviceCommands adds the device subcommands to the root command. Cobra sorts
+// commands alphabetically by default, which puts `auth` above `login`: a reader
+// looking for the one thing to do first finds a helper command instead. The
+// list is ordered for a first run, so sorting is off.
+func addDeviceCommands(root *cobra.Command) {
+	cobra.EnableCommandSorting = false
+	root.AddCommand(deviceCommands()...)
+}
+
 // registerFlags declares every flag prizmal defines itself, on the given set.
 // It exists as a seam: the README's Usage block is checked against this set,
 // so a flag cannot be added, renamed, or re-described without the docs
 // following it (see TestREADMEUsageDocumentsEveryRegisteredFlag).
 func registerFlags(flags *pflag.FlagSet) {
-	flags.StringVarP(&model, "model", "m", "", "model to launch with")
+	flags.StringVarP(&model, "model", "m", "", "model to launch with; wins over the saved default")
 	// --pick has no shorthand on purpose. -p is --print in Claude Code, the
 	// flag an operator reaches for on almost every non-interactive run, so
 	// claiming it here would turn `prizmal claude -p "prompt"` into a picker
 	// prompt instead of the print run they meant. Long form only.
-	flags.BoolVar(&pickFlag, "pick", false, "choose a model from this switch key's tenant, and save it as the default")
-	flags.StringVar(&subagentModel, "subagent-model", "", "model for subagents, which default to the session model (Claude Code and Codex)")
+	flags.BoolVar(&pickFlag, "pick", false, "choose and save the default model for every harness")
+	flags.StringVar(&subagentModel, "subagent-model", "", "subagent model (Claude Code, Codex); names as --model")
 	flags.StringVar(&profile, "profile", "", "profile to run (or $"+envconfig.ProfileEnvVar+")")
-	flags.StringVarP(&url, "url", "u", "", "provider base URL (or $"+envconfig.EnvVar+")")
+	flags.StringVarP(&url, "url", "u", "", "Switch URL (default "+envconfig.DefaultURL+")")
 	flags.StringVarP(&apiKey, "api-key", "k", "", "provider API key (or $"+envconfig.KeyEnvVar+")")
-	flags.BoolVar(&relayFlag, "relay", false, "route the launched harness through a per-session loopback relay")
+	flags.BoolVar(&relayFlag, "relay", false, "hold the real key in a loopback relay during the launch")
 	flags.StringVar(&apiFlag, "api", "", "wire API the harness speaks to the Switch: chat, responses or anthropic (default: the harness's own)")
 	flags.BoolVarP(&yes, "yes", "y", false, "auto-approve confirmation prompts")
-	flags.BoolVar(&restore, "restore", false, "restore the integration's original configuration and exit")
-	flags.BoolVar(&persistOnly, "persist", false, "write the integration configuration without launching (persistent until --restore)")
-	flags.BoolVar(&allowUnauthenticated, "allow-unauthenticated", false, "allow an unauthenticated launch against a remote Switch (debugging only)")
-	flags.BoolVarP(&listFlag, "list", "l", false, "print the models this switch key's tenant serves, and exit")
+	flags.BoolVar(&restore, "restore", false, "undo prizmal's config and exit (pi, cline, codex)")
+	flags.BoolVar(&persistOnly, "persist", false, "write the config without launching (pi, cline)")
+	flags.BoolVar(&allowUnauthenticated, "allow-unauthenticated", false, "allow an unauthenticated launch against a remote Switch")
+	flags.BoolVarP(&listFlag, "list", "l", false, "print the models this key's tenant serves, and exit")
 }
 
 // listTenantModels prints the names the configured switch key can route by,

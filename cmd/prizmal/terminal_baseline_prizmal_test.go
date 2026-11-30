@@ -76,13 +76,14 @@ func withStableDeviceValues(screen string) string {
 // to advance.
 var prizmalBaselineCases = []baselineCase{
 	// The help screen, which is where an operator learns the config file holds
-	// anything beyond a key: it is the only screen that renders the per-harness
-	// launch arguments. The pane is taller than the text on purpose: 30 rows show
-	// the tail of it, the flag list, and leave the paragraph this case exists for
-	// above the top of the capture, and the slack keeps a help text that grows by
-	// a few lines from scrolling its own first line out of the baseline.
+	// anything beyond a key and which credential a launch uses. The pane is taller
+	// than the text on purpose: the slack keeps a help text that grows by a few
+	// lines from scrolling its own first line, the quick start, out of the
+	// baseline. It outgrew the 90-row pane, and then the 110-row one the profile
+	// selection added to, so the pane grew with it rather than the reviewed lines
+	// being cut.
 	{
-		name: "help-100x90", cols: 100, rows: 90,
+		name: "help-100x120", cols: 100, rows: 120,
 		args:  []string{"--help"},
 		steps: []baselineStep{{waitFor: "[prizmal exited 0]"}},
 	},

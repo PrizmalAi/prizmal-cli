@@ -549,43 +549,47 @@ func deviceName() string {
 func deviceCommands() []*cobra.Command {
 	login := &cobra.Command{
 		Use:   "login",
-		Short: "Approve this machine in your browser, so prizmal claude needs no key",
+		Short: "Sign in; re-run it to renew an expired sign-in or replace a revoked key",
 		Long: `Sign in through your browser to approve this machine.
 
 prizmal generates an ed25519 device key in the selected profile's directory:
 ~/.prizmal for the default profile, and ~/.prizmal/profiles/NAME/ for a named
-one. It prints a URL and a fingerprint. Open the URL, confirm the fingerprint
-matches, and allow. The CLI then polls until the approval lands and stores the
+one. It prints a URL and a fingerprint. Open the URL on any machine with a
+browser, confirm the fingerprint, and allow. There is no localhost listener, so
+this works over SSH, and login works on a machine with no browser: open the
+printed URL anywhere. The CLI then polls until the approval lands and stores the
 first device token.
 
---profile NAME signs the profile the flag names in, creating it when the file
-does not hold it; a new profile needs --url or $PRIZMAL_SWITCH_URL to name its
-Switch.
+--profile NAME signs that profile in, creating it when the file does not hold it;
+a new profile needs --url or $PRIZMAL_SWITCH_URL. A profile that holds a switch
+key refuses a login: one profile holds one credential kind.
 
-There is no localhost listener, so this works over SSH: open the printed URL
-on any machine with a browser.
+Running login again renews a sign-in that expired, and re-approves the device key
+this profile already has, so the device id does not change. A device that is
+still approved is reported as such, with its sign-in deadline. When the Switch
+reports that the key was revoked, login asks whether to back the key up, makes a
+new one, and approves that.
 
-Running login again re-approves the device key this machine already has, which
-is how a sign-in that expired is renewed. A device that is still approved is
-reported as such, with its sign-in deadline. With --reapprove, login prints the
-approval link anyway and waits until the deadline has moved, to push it back a
-full term before it runs out. It replaces the key only when the
-Switch reports that the device was revoked: it asks whether to back the key up
-(or backs it up without asking when there is no terminal), then makes a new key
-and approves that.`,
+--reapprove pushes the deadline back now, and still needs a browser, because the
+URL it prints has to be confirmed there.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,
 		RunE:          cmdLogin,
 	}
-	login.Flags().Bool("reapprove", false, "approve again now, even while the device is still approved, to push its sign-in deadline back")
+	login.Flags().Bool("reapprove", false, "push the sign-in deadline back now; still needs a browser to confirm")
 	login.Flags().String("profile", "", "profile to sign in (or $"+envconfig.ProfileEnvVar+")")
-	login.Flags().String("url", "", "provider base URL (or $"+envconfig.EnvVar+")")
+	login.Flags().String("url", "", "Switch URL (default "+envconfig.DefaultURL+")")
 	login.Flags().String("api-key", "", "provider API key (or $"+envconfig.KeyEnvVar+")")
 	auth := &cobra.Command{
 		Use:   "auth",
 		Short: "Device credential helpers",
-		Args:  cobra.NoArgs,
+		Long: `Device credential helpers.
+
+prizmal login shows the sign-in status and its deadline: it reports a device that
+is still approved, and re-approves one that is not. auth token prints one device
+token for a harness to read, and you do not run it by hand.`,
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
 		},
@@ -596,16 +600,20 @@ and approves that.`,
 		Long: `Print one device token on stdout and nothing else.
 
 This is the command Claude Code runs as its apiKeyHelper. A cached token with
-at least five minutes left is printed as is; otherwise the CLI signs a refresh
+at least half its life left is printed as is; otherwise the CLI signs a refresh
 with the device key and prints the token the Switch returns. Diagnostics go to
 stderr; stdout carries only the token, because Claude Code reads stdout as the
-credential.`,
+credential.
+
+It works on a machine that already ran prizmal login, and reads the selected
+profile's device key. A CI machine holds none: give it a switch key in
+$` + envconfig.KeyEnvVar + ` instead.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,
 		RunE:          cmdAuthToken,
 	}
-	token.Flags().String("url", "", "provider base URL (or $"+envconfig.EnvVar+")")
+	token.Flags().String("url", "", "Switch URL (default "+envconfig.DefaultURL+")")
 	token.Flags().String("api-key", "", "provider API key (or $"+envconfig.KeyEnvVar+")")
 	auth.AddCommand(token)
 
