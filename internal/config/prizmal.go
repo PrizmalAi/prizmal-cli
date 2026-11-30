@@ -33,6 +33,7 @@ import (
 	"runtime"
 	"sort"
 	"strings"
+	"sync"
 )
 
 const (
@@ -42,6 +43,10 @@ const (
 	PrizmalFileName = "config.json"
 	// PrizmalConfigVersion is the current config file version.
 	PrizmalConfigVersion = 1
+	// lockFileName is the file Update locks while it reads and replaces the
+	// config. A lock held on the config file itself would be dropped by the
+	// rename that replaces that file's inode, so the lock has a file of its own.
+	lockFileName = "config.lock"
 )
 
 // ErrNoConfig is returned by Load when no config file exists yet.
@@ -221,11 +226,19 @@ func Path() (string, error) {
 
 // Load reads the config file. It returns ErrNoConfig when no file exists yet,
 // which callers use to decide whether to run the first-run prompt.
+//
+// Load takes no lock. Update replaces the file with a rename, so a read sees
+// the file as it stood before or after a write, never half of one.
 func Load() (*Config, error) {
 	p, err := Path()
 	if err != nil {
 		return nil, err
 	}
+	return load(p)
+}
+
+// load is Load for a path already resolved.
+func load(p string) (*Config, error) {
 	data, err := os.ReadFile(p)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -236,7 +249,7 @@ func Load() (*Config, error) {
 	var c Config
 	// A parse failure returns its error and never an empty Config. Swallowing
 	// it and handing back a zero value is how a file holding the operator's
-	// api_key once got overwritten with `{}` by the next Save, with nothing
+	// api_key once got overwritten with `{}` by the next write, with nothing
 	// reporting the loss: the caller cannot tell an absent config from a
 	// destroyed one.
 	if err := json.Unmarshal(data, &c); err != nil {
@@ -245,7 +258,8 @@ func Load() (*Config, error) {
 	if c.Version == 0 {
 		c.Version = PrizmalConfigVersion
 	}
-	c.unknown = collectUnknownKeys(data, p)
+	c.unknown = collectUnknownKeys(data)
+	warnUnknown(p, c.unknown)
 	return &c, nil
 }
 
@@ -256,10 +270,11 @@ func Load() (*Config, error) {
 var retiredKeys = map[string]struct{}{"app_url": {}}
 
 // collectUnknownKeys returns the file's top-level members that Config does not
-// declare and warns once for each, naming it. Unknown members are not an error:
-// a newer build, a hand edit or a teammate may have added one, and Save writes
-// them back rather than deleting them.
-func collectUnknownKeys(data []byte, path string) map[string]json.RawMessage {
+// declare, keyed by name. A write merges them back value-for-value, so a
+// build that does not model an option (a newer one's setting, a hand
+// edit, a teammate's addition) does not delete it. It is unexported, so
+// it never appears in the marshalled output; load fills it.
+func collectUnknownKeys(data []byte) map[string]json.RawMessage {
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(data, &raw); err != nil || len(raw) == 0 {
 		return nil
@@ -277,15 +292,38 @@ func collectUnknownKeys(data []byte, path string) map[string]json.RawMessage {
 	if len(unknown) == 0 {
 		return nil
 	}
+	return unknown
+}
+
+// warnedUnknown remembers the unknown members already reported in this
+// process, by file and by name. A command loads the file and then updates it,
+// and the second read would otherwise repeat the first read's warning.
+var (
+	warnedMu      sync.Mutex
+	warnedUnknown = map[string]struct{}{}
+)
+
+// warnUnknown prints one warning per unknown member, in name order.
+func warnUnknown(path string, unknown map[string]json.RawMessage) {
+	if len(unknown) == 0 {
+		return
+	}
 	keys := make([]string, 0, len(unknown))
 	for key := range unknown {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
+		id := path + "\x00" + key
+		warnedMu.Lock()
+		_, seen := warnedUnknown[id]
+		warnedUnknown[id] = struct{}{}
+		warnedMu.Unlock()
+		if seen {
+			continue
+		}
 		fmt.Fprintf(os.Stderr, "warning: ignoring unrecognized option %q in %s; it is kept in the file\n", key, path)
 	}
-	return unknown
 }
 
 // declaredJSONKeys returns the top-level JSON names Config declares, read from
@@ -304,18 +342,59 @@ func declaredJSONKeys() map[string]struct{} {
 	return keys
 }
 
-// Save writes the config file, creating the directory with 0700 and the file
-// with 0600.
-func (c *Config) Save() error {
-	if c.Version == 0 {
-		c.Version = PrizmalConfigVersion
-	}
+// Update applies change to the config file under an exclusive lock and writes
+// the result atomically. It is the file's only writer.
+//
+// The lock is held from the read the change is built on until the rename that
+// publishes it, so two commands that change different members keep both
+// changes. The write goes to a temporary file beside the target and is renamed
+// into place, so a reader sees the file as it stood before or after the write,
+// never half of one. A change that returns an error writes nothing.
+//
+// A file that does not exist is created from a version-1 Config with every
+// other member zero, and change is told so it can seed the members a first
+// write owns. A file that exists and cannot be parsed is an error, never a
+// zero Config: writing over a file this build could not read is how a stored
+// key goes missing without a word.
+func Update(change func(c *Config, created bool) error) (*Config, error) {
 	p, err := Path()
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
-		return err
+	dir := filepath.Dir(p)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	release, err := lockDir(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+
+	c, err := load(p)
+	created := false
+	if errors.Is(err, ErrNoConfig) {
+		c = &Config{Version: PrizmalConfigVersion}
+		created = true
+		err = nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := change(c, created); err != nil {
+		return nil, err
+	}
+	if err := c.write(p); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+// write marshals c and replaces p, creating the file with 0600. The caller
+// holds the lock.
+func (c *Config) write(p string) error {
+	if c.Version == 0 {
+		c.Version = PrizmalConfigVersion
 	}
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
@@ -323,7 +402,7 @@ func (c *Config) Save() error {
 	}
 	if len(c.unknown) > 0 {
 		// The struct alone would drop the members it does not model, so the
-		// save merges the file's unknown members back over it.
+		// write merges the file's unknown members back over it.
 		var merged map[string]json.RawMessage
 		if err := json.Unmarshal(data, &merged); err != nil {
 			return err
@@ -337,5 +416,54 @@ func (c *Config) Save() error {
 		}
 	}
 	data = append(data, '\n')
-	return os.WriteFile(p, data, 0o600)
+	return writeAtomic(p, data)
+}
+
+// writeAtomic writes data to p through a temporary file in the same directory
+// and renames it into place. The temporary file is removed on every failure,
+// so a write that cannot finish leaves the directory as it found it.
+func writeAtomic(p string, data []byte) error {
+	f, err := os.CreateTemp(filepath.Dir(p), ".config-*.tmp")
+	if err != nil {
+		return err
+	}
+	tmp := f.Name()
+	done := false
+	defer func() {
+		if !done {
+			_ = f.Close()
+			_ = os.Remove(tmp)
+		}
+	}()
+	if _, err := f.Write(data); err != nil {
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		return err
+	}
+	done = true
+	return nil
+}
+
+// lockDir takes the config lock in dir and returns the function that releases
+// it.
+func lockDir(dir string) (func(), error) {
+	f, err := os.OpenFile(filepath.Join(dir, lockFileName), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := lockFile(f); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return func() {
+		_ = unlockFile(f)
+		_ = f.Close()
+	}, nil
 }

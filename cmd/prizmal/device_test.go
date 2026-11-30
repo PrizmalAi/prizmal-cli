@@ -702,7 +702,11 @@ func TestEnterDeviceModeExpiredSignInPastedKeyCarriesTheLaunch(t *testing.T) {
 	resetDeviceModeState(t)
 	writeDeviceKey(t, home)
 	url := useExpiredSwitch(t)
-	if err := (&config.Config{BaseURL: url, DefaultModel: "smart"}).Save(); err != nil {
+	if _, err := config.Update(func(c *config.Config, _ bool) error {
+		c.BaseURL = url
+		c.DefaultModel = "smart"
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	pick, _ := pickerReturns("key")

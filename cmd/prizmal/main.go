@@ -559,26 +559,21 @@ func resolveLaunchChoice(cfg *config.Config, harnessModel string, ask launcher.A
 	return launchChoice{model: picked.Model, catalog: catalog, picked: true}, nil
 }
 
-// saveDefaultModel writes model as the default. Without a loaded config it
-// reads the file on disk and changes only default_model, so no other field is
-// lost. A machine with no file gets a new one: a device-login machine has none
-// because the device key is its credential, so the new file holds the version
-// and the default alone, with base_url and api_key omitted when empty. Any
-// other read error fails the save and leaves the file as it was.
+// saveDefaultModel writes model as the default, under the config lock, so a
+// write that changes another member in the same moment survives. It changes
+// only default_model. A machine with no file gets a new one: a device-login
+// machine has none because the device key is its credential, so the new file
+// holds the version and the default alone, with base_url and api_key omitted
+// when empty. A file that cannot be read fails the save and is left as it was.
 func saveDefaultModel(cfg *config.Config, model string) error {
-	if cfg == nil {
-		loaded, err := config.Load()
-		switch {
-		case err == nil:
-			cfg = loaded
-		case errors.Is(err, config.ErrNoConfig):
-			cfg = &config.Config{}
-		default:
-			return fmt.Errorf("could not read the config to save the default model: %w", err)
-		}
+	if cfg != nil {
+		// Keep the caller's copy in step with what the file will hold.
+		cfg.DefaultModel = model
 	}
-	cfg.DefaultModel = model
-	if err := cfg.Save(); err != nil {
+	if _, err := config.Update(func(c *config.Config, _ bool) error {
+		c.DefaultModel = model
+		return nil
+	}); err != nil {
 		return fmt.Errorf("could not save the default model: %w", err)
 	}
 	return nil
