@@ -203,7 +203,12 @@ func profileDeviceDir(name string) (string, error) {
 // names one; a named profile reads only its own, and the seal has already
 // refused those sources.
 func installProfileAPIKey(profileName string, settings config.Settings, flagKey string) error {
-	if profileName == "" || profileName == config.DefaultProfileName {
+	// An empty name is the default profile. Normalise it here so the
+	// announcement below names the config file rather than profile "".
+	if profileName == "" {
+		profileName = config.DefaultProfileName
+	}
+	if profileName == config.DefaultProfileName {
 		if flagKey != "" || envconfig.EnvAPIKey() != "" {
 			return nil
 		}
