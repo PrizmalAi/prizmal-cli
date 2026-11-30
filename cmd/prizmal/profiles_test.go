@@ -210,3 +210,16 @@ func TestAProfilesKeyIsAnnouncedAsItsProfile(t *testing.T) {
 		t.Fatalf("key source = %q, want it to name the sandbox profile", got)
 	}
 }
+
+// TestProfileUseDefaultWithoutAConfigFile pins the no-op: a machine that signed
+// in with a device key has no config file, and "use default" names the state
+// that already holds, so it succeeds without writing one.
+func TestProfileUseDefaultWithoutAConfigFile(t *testing.T) {
+	home := useTempHome(t)
+	if _, err := captureStderr(t, func() error { return cmdProfileUse(nil, []string{config.DefaultProfileName}) }); err != nil {
+		t.Fatalf("profile use default on a machine with no file: %v", err)
+	}
+	if configFileExists(t, home) {
+		t.Fatal("profile use default created a config file")
+	}
+}

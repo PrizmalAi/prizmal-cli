@@ -276,6 +276,11 @@ func load(p string) (*Config, error) {
 	}
 	c.unknown = collectUnknownKeys(data)
 	warnUnknown(p, c.unknown)
+	if _, reserved := c.Profiles[DefaultProfileName]; reserved {
+		warnOnce(p+"\x00reserved-profile",
+			"warning: %s holds a profile named %q; that name is reserved for the top level, so the entry is ignored\n",
+			p, DefaultProfileName)
+	}
 	return &c, nil
 }
 
@@ -306,6 +311,19 @@ var (
 	warnedUnknown = map[string]struct{}{}
 )
 
+// warnOnce prints a warning the first time this process sees its id, so a
+// command that loads the file and then updates it says each thing once.
+func warnOnce(id, format string, args ...any) {
+	warnedMu.Lock()
+	_, seen := warnedUnknown[id]
+	warnedUnknown[id] = struct{}{}
+	warnedMu.Unlock()
+	if seen {
+		return
+	}
+	fmt.Fprintf(os.Stderr, format, args...)
+}
+
 // warnUnknown prints one warning per unknown member, in name order.
 func warnUnknown(path string, unknown map[string]json.RawMessage) {
 	if len(unknown) == 0 {
@@ -317,15 +335,7 @@ func warnUnknown(path string, unknown map[string]json.RawMessage) {
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		id := path + "\x00" + key
-		warnedMu.Lock()
-		_, seen := warnedUnknown[id]
-		warnedUnknown[id] = struct{}{}
-		warnedMu.Unlock()
-		if seen {
-			continue
-		}
-		fmt.Fprintf(os.Stderr, "warning: ignoring unrecognized option %q in %s; it is kept in the file\n", key, path)
+		warnOnce(path+"\x00"+key, "warning: ignoring unrecognized option %q in %s; it is kept in the file\n", key, path)
 	}
 }
 

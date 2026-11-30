@@ -116,7 +116,13 @@ func cmdProfileUse(_ *cobra.Command, args []string) error {
 		return err
 	}
 	if cfg == nil {
-		return fmt.Errorf("no configuration at ~/%s/%s; run prizmal login first", config.PrizmalDir, config.PrizmalFileName)
+		// A machine that signed in with a device key has no file. "use default"
+		// names the state that already holds there, so it writes nothing.
+		if name == config.DefaultProfileName {
+			_, _ = fmt.Fprintf(os.Stderr, "Active profile: %s\n", config.DefaultProfileName)
+			return nil
+		}
+		return fmt.Errorf("no configuration at ~/%s/%s; there is no profile %q", config.PrizmalDir, config.PrizmalFileName, name)
 	}
 	if _, err := config.Update(func(c *config.Config, _ bool) error {
 		return c.SetActiveProfile(name)

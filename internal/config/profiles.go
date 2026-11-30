@@ -180,6 +180,12 @@ func (c *Config) ProfileNames() []string {
 	names := []string{DefaultProfileName}
 	if c != nil {
 		for name := range c.Profiles {
+			// The top level is the default profile, so an entry under that name
+			// is shadowed; listing it twice would show two different settings
+			// under one name.
+			if name == DefaultProfileName {
+				continue
+			}
 			names = append(names, name)
 		}
 	}

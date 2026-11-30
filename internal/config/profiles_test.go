@@ -342,3 +342,37 @@ func TestProfileDirectoryName(t *testing.T) {
 		t.Fatal("ProfileDeviceDir accepted a name that leaves the config directory")
 	}
 }
+
+// TestAReservedDefaultEntryIsListedOnceAndIgnored pins the reserved name: the
+// top level is the default profile, so an entry under "default" is shadowed.
+// The listing shows one default row and the loader says once that the entry is
+// ignored, rather than printing the same name twice.
+func TestAReservedDefaultEntryIsListedOnceAndIgnored(t *testing.T) {
+	useTempHome(t)
+	p, err := Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw(t, p, `{"version":1,"base_url":"https://api.prizmal.ai","profiles":{"default":{"base_url":"https://api.example.test"}}}`)
+
+	var cfg *Config
+	var loadErr error
+	out := captureStderr(t, func() { cfg, loadErr = Load() })
+	if loadErr != nil {
+		t.Fatal(loadErr)
+	}
+
+	if names := cfg.ProfileNames(); len(names) != 1 || names[0] != DefaultProfileName {
+		t.Fatalf("ProfileNames = %v, want one %q", names, DefaultProfileName)
+	}
+	list := cfg.ListProfiles()
+	if len(list) != 1 || list[0].BaseURL != "https://api.prizmal.ai" {
+		t.Fatalf("ListProfiles = %+v, want one row from the top level", list)
+	}
+	if got := cfg.Settings(DefaultProfileName).BaseURL; got != "https://api.prizmal.ai" {
+		t.Fatalf("Settings(default) = %q, want the top-level base_url", got)
+	}
+	if !strings.Contains(out, "reserved") || !strings.Contains(out, DefaultProfileName) {
+		t.Fatalf("the loader did not say the reserved entry is ignored: %q", out)
+	}
+}
