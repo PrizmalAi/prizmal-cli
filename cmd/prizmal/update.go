@@ -95,7 +95,10 @@ func updateSwitch() update.Switch {
 // function answers a device-mode or loopback-relay placeholder first, and a
 // placeholder is not a credential the Switch accepts.
 func updateCredential(cfg *config.Config, base string) string {
-	if envconfig.Profile() == config.DefaultProfileName {
+	// An unselected process runs the default profile, so the empty name takes
+	// the default chain too; the check must not fall through to an anonymous
+	// request on a machine configured only with the top level.
+	if profile := envconfig.Profile(); profile == "" || profile == config.DefaultProfileName {
 		if token := updateDeviceToken(base); token != "" {
 			return token
 		}

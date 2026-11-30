@@ -101,13 +101,15 @@ type Settings struct {
 }
 
 // Settings returns the named profile's launch settings. The default profile's
-// settings are the file's top-level members. A name the file does not hold
-// gives zero settings; the caller has selected the profile first.
+// settings are the file's top-level members, and an empty name is the default
+// profile, which is what a process that has not selected one runs. A name the
+// file does not hold gives zero settings; the caller has selected the profile
+// first.
 func (c *Config) Settings(name string) Settings {
 	if c == nil {
 		return Settings{}
 	}
-	if name == DefaultProfileName {
+	if name == "" || name == DefaultProfileName {
 		return Settings{
 			BaseURL:      c.BaseURL,
 			APIKey:       c.APIKey,

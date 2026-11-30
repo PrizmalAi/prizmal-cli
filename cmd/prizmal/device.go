@@ -380,6 +380,29 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 	if err := applyURLPrecedence(flagURL, flagKey, cmd.Flags().Changed("url")); err != nil {
 		return err
 	}
+	profileName := envconfig.Profile()
+
+	// A sealed profile that holds a switch key is served by that key. The
+	// device key belongs to another credential, and reading it would fail the
+	// helper with "device not authorized" on a Switch that never enrolled it.
+	if profileName != config.DefaultProfileName {
+		cfg, err := readConfig()
+		if err != nil {
+			return err
+		}
+		if key := cfg.Settings(profileName).APIKey; key != nil {
+			resolved, err := key.Resolve()
+			if err != nil {
+				return err
+			}
+			if !device.ValidHelperOutput(resolved) {
+				return fmt.Errorf("the profile's api key is not printable ASCII within Claude Code's limit")
+			}
+			// stdout carries the key and nothing else.
+			_, _ = fmt.Fprintln(os.Stdout, resolved)
+			return nil
+		}
+	}
 
 	key, err := device.LoadKey()
 	if err != nil {
