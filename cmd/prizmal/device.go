@@ -402,6 +402,10 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 			_, _ = fmt.Fprintln(os.Stdout, resolved)
 			return nil
 		}
+		// A profile that names a device login has no key this build can read:
+		// the machine's one device key belongs to the default profile, and
+		// printing it here would hand one Switch's token to another.
+		return fmt.Errorf("profile %q holds a device login, and this build reads only the default profile's device key at ~/.prizmal; set api_key in the profile's entry or run prizmal profile use default", profileName)
 	}
 
 	key, err := device.LoadKey()

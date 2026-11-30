@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/PrizmalAi/prizmal-cli/internal/config"
+	"github.com/PrizmalAi/prizmal-cli/internal/envconfig"
+	"github.com/PrizmalAi/prizmal-cli/internal/stubserver"
 	"github.com/spf13/cobra"
 )
 
@@ -49,5 +51,29 @@ func TestAuthTokenForAKeyProfilePrintsItsKeyAndSkipsTheDeviceKey(t *testing.T) {
 	}
 	if got := strings.TrimSpace(out); got != "sk-invented-staging" {
 		t.Fatalf("auth token printed %q, want the profile's api_key", got)
+	}
+}
+
+// TestAuthTokenForADeviceProfileRefusesInsteadOfPrintingTheDefaultToken pins
+// the other half of the seal: a named profile whose credential is a device
+// login has no device key this build reads, so the helper refuses. It must not
+// fall through to the default profile's key, which would hand one Switch's
+// token to another.
+func TestAuthTokenForADeviceProfileRefusesInsteadOfPrintingTheDefaultToken(t *testing.T) {
+	home := useTempHome(t)
+	resetDeviceModeState(t)
+	srv := stubserver.NewWithDeviceApproval()
+	t.Cleanup(srv.Close)
+	envconfig.SetBaseURL(srv.URL)
+	t.Cleanup(func() { envconfig.SetBaseURL("") })
+	plantConfig(t, `{"version":1,"active_profile":"staging","profiles":{"staging":{"base_url":"`+srv.URL+`","device_login":true}}}`)
+	writeDeviceKey(t, home) // the default profile's key, which must not be used
+
+	out, err := captureStdout(t, func() error { return cmdAuthToken(authTokenCmd(t), nil) })
+	if err == nil {
+		t.Fatalf("auth token printed %q for a device profile this build cannot sign in", out)
+	}
+	if strings.TrimSpace(out) != "" {
+		t.Fatalf("auth token printed %q, want nothing", out)
 	}
 }

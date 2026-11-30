@@ -105,7 +105,7 @@ func TestSelectProfileRefusesANameTheFileDoesNotHold(t *testing.T) {
 func TestSelectProfileRefusesAnInvalidName(t *testing.T) {
 	cfg := fileWithProfiles()
 	cfg.Profiles["../evil"] = Profile{BaseURL: "https://api.example.test"}
-	for _, name := range []string{"../evil", "Upper", "with space", "trailing-", "-lead", strings.Repeat("a", 33)} {
+	for _, name := range []string{"../evil", "Upper", "with space", "under_score", "-lead", strings.Repeat("a", 33)} {
 		if _, err := SelectProfile(cfg, name, ""); err == nil {
 			t.Errorf("SelectProfile accepted the invalid name %q", name)
 		}
@@ -403,6 +403,29 @@ func TestNoSuchProfileListsTheReservedNameOnce(t *testing.T) {
 	for _, want := range []string{"default", "staging"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("refusal does not name %q: %v", want, err)
+		}
+	}
+}
+
+// TestTheReservedWarningSurvivesAnUnknownKeyNamedLikeIt pins the warning ids:
+// the reserved-profile warning must not share an id with an unknown member
+// that happens to be called reserved-profile, or one of the two is lost.
+func TestTheReservedWarningSurvivesAnUnknownKeyNamedLikeIt(t *testing.T) {
+	useTempHome(t)
+	p, err := Path()
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeRaw(t, p, `{"version":1,"profiles":{"default":{"base_url":"https://api.example.test"}},"reserved-profile":true}`)
+
+	out := captureStderr(t, func() {
+		if _, err := Load(); err != nil {
+			t.Fatal(err)
+		}
+	})
+	for _, want := range []string{"reserved-profile", "reserved for the top level"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("a warning is missing (%q): %q", want, out)
 		}
 	}
 }

@@ -277,7 +277,10 @@ func load(p string) (*Config, error) {
 	c.unknown = collectUnknownKeys(data)
 	warnUnknown(p, c.unknown)
 	if _, reserved := c.Profiles[DefaultProfileName]; reserved {
-		warnOnce(p+"\x00reserved-profile",
+		// The id starts with NUL, which an unknown member's id (path, NUL, key)
+		// cannot, so a file that happens to hold a key named reserved-profile
+		// does not swallow this warning.
+		warnOnce("\x00reserved-profile\x00"+p,
 			"warning: %s holds a profile named %q; that name is reserved for the top level, so the entry is ignored\n",
 			p, DefaultProfileName)
 	}
