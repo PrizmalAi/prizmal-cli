@@ -282,15 +282,21 @@ func TestDisabled(t *testing.T) {
 func TestConfigKeepsCheckUpdatesAcrossASave(t *testing.T) {
 	setHome(t, t.TempDir())
 	off := false
-	if err := (&config.Config{BaseURL: "https://x", CheckUpdates: &off}).Save(); err != nil {
+	if _, err := config.Update(func(c *config.Config, _ bool) error {
+		c.BaseURL = "https://x"
+		c.CheckUpdates = &off
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	loaded, err := config.Load()
 	if err != nil || loaded.CheckUpdates == nil || *loaded.CheckUpdates {
 		t.Fatalf("Load = %+v, %v; want check_updates false", loaded, err)
 	}
-	loaded.DefaultModel = "smart" // what a pick does
-	if err := loaded.Save(); err != nil {
+	if _, err := config.Update(func(c *config.Config, _ bool) error {
+		c.DefaultModel = "smart" // what a pick does
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 	if !Disabled() {

@@ -220,10 +220,11 @@ func ensureConfigWithMenu(read keyReader, interactive bool, pick menuPicker, bro
 	}
 }
 
-// configFromPastedKey reads a switch key and writes it to the config file. A
-// config file that already exists keeps its other fields; a new one gets the
-// default base URL, the way the first run always did. An empty answer writes
-// nothing.
+// configFromPastedKey reads a switch key and writes it to the config file
+// under the config lock, so a write that changes another member in the same
+// moment survives. A file that already exists keeps its other fields; a new
+// one gets the default base URL, the way the first run always did. An empty
+// answer writes nothing.
 func configFromPastedKey(read keyReader) (*config.Config, error) {
 	key, err := read(apiKeyPrompt)
 	if err != nil {
@@ -233,18 +234,13 @@ func configFromPastedKey(read keyReader) (*config.Config, error) {
 	if key == "" {
 		return nil, nil
 	}
-	cfg, err := config.Load()
-	if errors.Is(err, config.ErrNoConfig) {
-		cfg, err = &config.Config{BaseURL: envconfig.DefaultURL}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	cfg.APIKey = config.NewPlainAPIKey(key)
-	if err := cfg.Save(); err != nil {
-		return nil, err
-	}
-	return cfg, nil
+	return config.Update(func(c *config.Config, created bool) error {
+		if created && c.BaseURL == "" {
+			c.BaseURL = envconfig.DefaultURL
+		}
+		c.APIKey = config.NewPlainAPIKey(key)
+		return nil
+	})
 }
 
 // runBrowserSignIn is the first-run menu's browser path: it enrolls this

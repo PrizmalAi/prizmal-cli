@@ -81,16 +81,14 @@ func TestCommandAPIKeyTrimsWhitespace(t *testing.T) {
 	}
 }
 
-func TestSaveCreates0600AndRoundTrips(t *testing.T) {
+func TestUpdateCreates0600AndRoundTrips(t *testing.T) {
 	d := useTempHome(t)
 	c := &Config{
 		Version: 1,
 		BaseURL: "https://api.example.test",
 		APIKey:  NewPlainAPIKey("sk-roundtrip"),
 	}
-	if err := c.Save(); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, c)
 
 	// directory 0700, file 0600
 	if runtime.GOOS != "windows" {
@@ -165,12 +163,10 @@ func TestAPIKeyUnmarshalForms(t *testing.T) {
 	}
 }
 
-func TestSaveEmptyKeyWritesBaseURLOnly(t *testing.T) {
+func TestUpdateWritesBaseURLOnlyWhenKeyEmpty(t *testing.T) {
 	useTempHome(t)
 	c := &Config{BaseURL: "https://api.prizmal.ai"} // no api_key
-	if err := c.Save(); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, c)
 	data, err := os.ReadFile(mustPath(t))
 	if err != nil {
 		t.Fatal(err)
@@ -181,6 +177,17 @@ func TestSaveEmptyKeyWritesBaseURLOnly(t *testing.T) {
 	}
 	if _, ok := raw["api_key"]; ok {
 		t.Fatal("api_key should be omitted when empty")
+	}
+}
+
+// writeConfig writes c through the locked update path, the way a command does.
+func writeConfig(t *testing.T, c *Config) {
+	t.Helper()
+	if _, err := Update(func(cur *Config, _ bool) error {
+		*cur = *c
+		return nil
+	}); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -209,12 +216,12 @@ func TestLoadRejectsCorruptFile(t *testing.T) {
 	}
 }
 
-// TestSaveRoundTripsEveryConfigField holds the property the deleted
-// per-integration module broke: a Save writes every field Config models, and
+// TestUpdateRoundTripsEveryConfigField holds the property the deleted
+// per-integration module broke: a write records every field Config models, and
 // a Load of the result returns all of them. A second module with its own
 // struct on the same path satisfied this for one schema by erasing the other's
 // keys silently, so it is worth pinning on all four at once.
-func TestSaveRoundTripsEveryConfigField(t *testing.T) {
+func TestUpdateRoundTripsEveryConfigField(t *testing.T) {
 	useTempHome(t)
 	c := &Config{
 		Version:      PrizmalConfigVersion,
@@ -222,9 +229,7 @@ func TestSaveRoundTripsEveryConfigField(t *testing.T) {
 		APIKey:       NewPlainAPIKey("sk-roundtrip"),
 		DefaultModel: "smart",
 	}
-	if err := c.Save(); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, c)
 	got, err := Load()
 	if err != nil {
 		t.Fatal(err)
@@ -245,7 +250,7 @@ func TestSaveRoundTripsEveryConfigField(t *testing.T) {
 
 // writeRaw puts content at a path, creating the config directory first. Tests
 // that need to plant a file the CLI would never write use it instead of
-// Config.Save, so the planted bytes reach disk untouched.
+// Update, so the planted bytes reach disk untouched.
 func writeRaw(t *testing.T, path, content string) {
 	t.Helper()
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -259,9 +264,7 @@ func writeRaw(t *testing.T, path, content string) {
 func TestHarnessesRoundTrip(t *testing.T) {
 	useTempHome(t)
 	c := &Config{Harnesses: map[string]HarnessConfig{"claude": {Args: `--allow-dangerously-skip-permissions --append-system-prompt "be brief"`}}}
-	if err := c.Save(); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, c)
 	got, err := Load()
 	if err != nil {
 		t.Fatal(err)
@@ -273,9 +276,7 @@ func TestHarnessesRoundTrip(t *testing.T) {
 
 func TestHarnessesOmittedWhenEmpty(t *testing.T) {
 	useTempHome(t)
-	if err := (&Config{}).Save(); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, &Config{})
 	p, _ := Path()
 	data, _ := os.ReadFile(p)
 	if strings.Contains(string(data), "harnesses") {
@@ -337,11 +338,11 @@ func TestLoadWarnsOnUnknownKeys(t *testing.T) {
 	}
 }
 
-// TestSavePreservesUnknownKeys is the bug: --pick saves default_model through
-// a Save that marshalled the struct alone, so every option this build does
+// TestUpdatePreservesUnknownKeys is the bug: --pick saves default_model through
+// a write that marshalled the struct alone, so every option this build does
 // not model was deleted from the operator's file. A known field's update must
 // leave those options value-for-value intact.
-func TestSavePreservesUnknownKeys(t *testing.T) {
+func TestUpdatePreservesUnknownKeys(t *testing.T) {
 	useTempHome(t)
 	p, err := Path()
 	if err != nil {
@@ -362,9 +363,7 @@ func TestSavePreservesUnknownKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.DefaultModel = "new"
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, cfg)
 
 	var got map[string]json.RawMessage
 	data, err := os.ReadFile(p)
@@ -401,10 +400,10 @@ func TestSavePreservesUnknownKeys(t *testing.T) {
 	}
 }
 
-// TestSavePreservesUnknownKeysAcrossSaves makes sure the preservation is not
+// TestUpdatePreservesUnknownKeysAcrossWrites makes sure the preservation is not
 // one-shot: the options survive a Load of a file this package wrote, which is
 // what the next launch reads.
-func TestSavePreservesUnknownKeysAcrossSaves(t *testing.T) {
+func TestUpdatePreservesUnknownKeysAcrossWrites(t *testing.T) {
 	useTempHome(t)
 	p, err := Path()
 	if err != nil {
@@ -417,9 +416,7 @@ func TestSavePreservesUnknownKeysAcrossSaves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := cfg.Save(); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, cfg)
 
 	var reloaded *Config
 	captureStderr(t, func() { reloaded, err = Load() })
@@ -427,9 +424,7 @@ func TestSavePreservesUnknownKeysAcrossSaves(t *testing.T) {
 		t.Fatal(err)
 	}
 	reloaded.Version = PrizmalConfigVersion
-	if err := reloaded.Save(); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, reloaded)
 
 	data, err := os.ReadFile(p)
 	if err != nil {
@@ -467,9 +462,7 @@ func TestLoadIgnoresALegacyAppURL(t *testing.T) {
 	if len(got.unknown) != 0 {
 		t.Fatalf("app_url was treated as an unrecognized option: %v", got.unknown)
 	}
-	if err := got.Save(); err != nil {
-		t.Fatal(err)
-	}
+	writeConfig(t, got)
 	data, _ := os.ReadFile(filepath.Join(dir, PrizmalFileName))
 	if strings.Contains(string(data), "app_url") {
 		t.Fatalf("a save wrote the legacy app_url back: %s", data)
