@@ -77,7 +77,7 @@ Claude Code flags work as usual, so `claude --resume <session-id>` goes after `c
 
 ### Choose a model
 
-Pass the model with `--model` and append `[1m]`, so Claude Code budgets the 1M-token window the Switch serves. Without the suffix, Claude Code compacts a session at 200k tokens. For the name, use one of your tenant's models, or a tier alias for the model your tenant assigned to that tier: `frontier`, `core`, `flash` or `premier`. Claude Code's `/model` labels those rows Opus, Sonnet, Haiku and Fable. A tenant that still holds the older `claude-tier-opus`, `claude-tier-sonnet`, `claude-tier-haiku` and `claude-tier-fable` aliases keeps them routing, and its rows keep their old labels.
+Pass the model with `--model` and append `[1m]`, so Claude Code budgets the 1M-token window the Switch serves. Without the suffix, that budget comes from `CLAUDE_CODE_MAX_CONTEXT_TOKENS`; with neither, a name Claude Code's catalogue lacks is 200k, and the session compacts there. For the name, use one of your tenant's models, or a tier alias for the model your tenant assigned to that tier: `frontier`, `core`, `flash` or `premier`. Claude Code's `/model` labels those rows Opus, Sonnet, Haiku and Fable. A tenant that still holds the older `claude-tier-opus`, `claude-tier-sonnet`, `claude-tier-haiku` and `claude-tier-fable` aliases keeps them routing, and its rows keep their old labels.
 
 ```bash
 claude --model 'flash[1m]'
