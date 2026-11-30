@@ -62,25 +62,28 @@ Available Commands:
   login       Approve this machine in your browser, so prizmal claude needs no key
 
 Flags:
-      --allow-unauthenticated   allow an unauthenticated launch against a remote Switch (debugging o
-nly)
-      --api string              wire API the harness speaks to the Switch: chat, responses or anthro
-pic (default: the harness's own)
-  -k, --api-key string          provider API key (or $PRIZMAL_SWITCH_KEY)
-  -h, --help                    help for prizmal
-  -l, --list                    print the models this switch key's tenant serves, and exit
-  -m, --model string            model to launch with
-      --persist                 write the integration configuration without launching (persistent un
-til --restore)
-      --pick                    choose a model from this switch key's tenant, and save it as the def
-ault
-      --relay                   route the launched harness through a per-session loopback relay
-      --restore                 restore the integration's original configuration and exit
-      --subagent-model string   model for subagents, which default to the session model (Claude Code
- and Codex)
-  -u, --url string              provider base URL (or $PRIZMAL_SWITCH_URL)
-  -v, --version                 version for prizmal
-  -y, --yes                     auto-approve confirmation prompts
+      --allow-unauthenticated[=true|false]   allow an unauthenticated launch against a remote Switch
+ (debugging only)
+      --api string                           wire API the harness speaks to the Switch: chat, respon
+ses or anthropic (default: the harness's own)
+  -k, --api-key string                       provider API key (or $PRIZMAL_SWITCH_KEY)
+  -h, --help[=true|false]                    help for prizmal
+  -l, --list[=true|false]                    print the models this switch key's tenant serves, and e
+xit
+  -m, --model string                         model to launch with
+      --persist[=true|false]                 write the integration configuration without launching (
+persistent until --restore)
+      --pick[=true|false]                    choose a model from this switch key's tenant, and save
+it as the default
+      --relay[=true|false]                   route the launched harness through a per-session loopba
+ck relay
+      --restore[=true|false]                 restore the integration's original configuration and ex
+it
+      --subagent-model string                model for subagents, which default to the session model
+ (Claude Code and Codex)
+  -u, --url string                           provider base URL (or $PRIZMAL_SWITCH_URL)
+  -v, --version[=true|false]                 version for prizmal
+  -y, --yes[=true|false]                     auto-approve confirmation prompts
 
 Use "prizmal [command] --help" for more information about a command.
 [prizmal exited 0]

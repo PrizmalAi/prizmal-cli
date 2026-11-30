@@ -297,7 +297,7 @@ endpoint is yours, and the backup that has it stays.
 
 ## Building
 
-Requires Go 1.25+.
+Requires Go 1.26+.
 
 ```bash
 go build ./cmd/prizmal
