@@ -15,6 +15,21 @@ import (
 // resolves its window from a resumed transcript's bare model name must still
 // budget the Switch's window, on every tier.
 
+// clearWindowEnv removes an operator's window exports, so a test pins the
+// launch's own value rather than whatever the shell that runs it carries. Every
+// test here needs it: an exported smaller value is a supported configuration,
+// and a test that assumed 1000000 without clearing it would fail on exactly the
+// input TestClaudeChildEnvKeepsOnlyASmallerOperatorMaxContextWindow allows.
+func clearWindowEnv(t *testing.T) {
+	t.Helper()
+	for _, name := range []string{claudeMaxContextWindowEnv, claudeCompactWindowEnv} {
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Unsetenv(name) })
+	}
+}
+
 // stateTheContextWindow is the environment a launch adds for the window, keyed
 // by variable name.
 func stateTheContextWindow(t *testing.T) map[string]string {
@@ -41,12 +56,7 @@ func stateTheContextWindow(t *testing.T) map[string]string {
 // seen on.
 func TestClaudeChildEnvStatesTheContextWindowItself(t *testing.T) {
 	resetAPIKey(t)
-	for _, name := range []string{claudeMaxContextWindowEnv, claudeCompactWindowEnv} {
-		if err := os.Unsetenv(name); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = os.Unsetenv(name) })
-	}
+	clearWindowEnv(t)
 
 	got := stateTheContextWindow(t)
 
@@ -62,6 +72,7 @@ func TestClaudeChildEnvStatesTheContextWindowItself(t *testing.T) {
 // a fresh session resolves, and the variable is what a resumed one does.
 func TestClaudeEveryTierStatesItsContextWindow(t *testing.T) {
 	resetAPIKey(t)
+	clearWindowEnv(t)
 	rows := []launch.ModelRow{}
 	for _, tier := range claudecode.Tiers {
 		rows = append(rows, launch.ModelRow{
