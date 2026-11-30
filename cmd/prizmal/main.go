@@ -257,20 +257,8 @@ Examples:
 			// the flag or the environment wins. A named profile reads only its
 			// own api_key: the seal in envconfig refuses the other sources, so
 			// the profile's key is resolved here and announced as the profile's.
-			if profileName == config.DefaultProfileName {
-				if apiKey == "" && envconfig.EnvAPIKey() == "" && settings.APIKey != nil {
-					resolved, err := settings.APIKey.Resolve()
-					if err != nil {
-						return err
-					}
-					envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
-				}
-			} else if settings.APIKey != nil {
-				resolved, err := settings.APIKey.Resolve()
-				if err != nil {
-					return err
-				}
-				envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
+			if err := installProfileAPIKey(profileName, settings, apiKey); err != nil {
+				return err
 			}
 			if !restores && (listFlag || pickFlag || len(args) > 0) {
 				announceProfileSeal(profileName)

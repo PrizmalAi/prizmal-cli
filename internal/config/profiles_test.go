@@ -12,9 +12,12 @@ import (
 // and three named ones.
 func fileWithProfiles() *Config {
 	return &Config{
-		Version:       1,
-		BaseURL:       "https://api.prizmal.ai",
-		DefaultModel:  "claude-tier-opus",
+		Version:      1,
+		BaseURL:      "https://api.prizmal.ai",
+		DefaultModel: "claude-tier-opus",
+		// The default profile holds a harness so a named profile that inherited
+		// it would show one; the inheritance assertion below depends on it.
+		Harnesses:     map[string]HarnessConfig{"claude": {Args: "--top-level"}},
 		ActiveProfile: "staging",
 		Profiles: map[string]Profile{
 			"staging": {
@@ -125,13 +128,16 @@ func TestProfileSettings(t *testing.T) {
 	if staging.BaseURL != "https://api.staging.prizmal.ai" || staging.DefaultModel != "claude-tier-sonnet" || !staging.DeviceLogin {
 		t.Fatalf("staging settings = %+v", staging)
 	}
-	if staging.Harnesses != nil {
-		t.Errorf("staging inherited harnesses: %+v", staging.Harnesses)
+	if got := staging.Harnesses["claude"].Args; got != "" {
+		t.Errorf("staging inherited the default profile's harness args: %q", got)
 	}
 
 	def := cfg.Settings(DefaultProfileName)
 	if def.BaseURL != "https://api.prizmal.ai" || def.DefaultModel != "claude-tier-opus" {
 		t.Fatalf("default settings = %+v, want the top-level members", def)
+	}
+	if def.Harnesses["claude"].Args != "--top-level" {
+		t.Fatalf("default harness args = %q, want the fixture's", def.Harnesses["claude"].Args)
 	}
 
 	var nilCfg *Config

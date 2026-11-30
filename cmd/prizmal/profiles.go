@@ -196,6 +196,29 @@ func profileDeviceDir(name string) (string, error) {
 	return filepath.Join(filepath.Dir(p), rel), nil
 }
 
+// installProfileAPIKey resolves the selected profile's stored key into
+// envconfig and names it as that profile's, so the launch announcement says
+// which Switch the key belongs to. For the default profile the flag and
+// $PRIZMAL_SWITCH_KEY outrank the file, so the key is skipped when either
+// names one; a named profile reads only its own, and the seal has already
+// refused those sources.
+func installProfileAPIKey(profileName string, settings config.Settings, flagKey string) error {
+	if profileName == "" || profileName == config.DefaultProfileName {
+		if flagKey != "" || envconfig.EnvAPIKey() != "" {
+			return nil
+		}
+	}
+	if settings.APIKey == nil {
+		return nil
+	}
+	resolved, err := settings.APIKey.Resolve()
+	if err != nil {
+		return err
+	}
+	envconfig.SetConfigAPIKeyFrom(resolved, configKeySource(profileName))
+	return nil
+}
+
 // sealProfile keeps a named profile's credential and endpoint its own. A named
 // profile holds one credential and belongs to one Switch, so a flag that would
 // replace either is refused; the refusal names --profile default, which is the
