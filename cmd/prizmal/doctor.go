@@ -189,10 +189,9 @@ func buildDoctorReport(opts doctorOptions) doctorReport {
 		}
 	}
 
+	endpoint, switchErr := doctorEndpoint(profileName, cfg, settings, opts, resolved)
 	credential := doctorCredential(profileName, settings, opts, resolved)
 	checks["credential"] = doctorCredentialLine(profileName, credential, opts, resolved)
-
-	endpoint, switchErr := doctorEndpoint(profileName, cfg, settings, opts, resolved)
 	outcome := doctorRequestResult{}
 	if resolved && switchErr == nil {
 		envconfig.SetBaseURL(opts.url)
@@ -288,7 +287,7 @@ func doctorUpdatesLine(cached update.CachedCheck, now time.Time) doctorCheck {
 	switch {
 	case update.Disabled():
 		line.Status, line.Detail = doctorNA, "off"
-	case !cached.Present:
+	case !cached.Present || cached.Checked.IsZero():
 		line.Status, line.Detail = doctorNA, "no check recorded"
 	case cached.Current != current:
 		line.Status, line.Detail = doctorNA, "not checked since this version was installed"
@@ -451,23 +450,19 @@ func doctorCredential(profileName string, settings config.Settings, opts doctorO
 		// No fresh token, and the command does not mint one. Past the deadline,
 		// the default profile's launch falls back to a switch key it holds.
 		if ct != nil && ct.ReauthBy != nil && opts.now.After(*ct.ReauthBy) && !sealed {
-			if key, source := doctorChainKey(profileName, settings, opts); key != "" {
+			if key, source, err := doctorChainKey(profileName, settings, opts); err == nil && key != "" {
 				state.bearer, state.fallback = key, source
 			}
 		}
 		return state
 	}
 
-	key, source := doctorChainKey(profileName, settings, opts)
+	key, source, err := doctorChainKey(profileName, settings, opts)
 	state.source = source
-	if settings.APIKey != nil {
-		resolvedKey, err := settings.APIKey.Resolve()
-		if err != nil {
-			state.err = err
-			state.expected = "a credential the profile can read"
-			return state
-		}
-		key = strings.TrimSpace(resolvedKey)
+	if err != nil {
+		state.err = err
+		state.expected = "a credential the profile can read"
+		return state
 	}
 	state.bearer = key
 	return state
@@ -484,23 +479,31 @@ func doctorLoginFix(profileName string) string {
 // doctorChainKey resolves the switch key a profile holds: the flag, then the
 // variable, then the entry, for the default profile; the entry alone for a
 // sealed one.
-func doctorChainKey(profileName string, settings config.Settings, opts doctorOptions) (string, string) {
+func doctorChainKey(profileName string, settings config.Settings, opts doctorOptions) (string, string, error) {
 	if profileName != config.DefaultProfileName {
 		if settings.APIKey == nil {
-			return "", "no stored credential"
+			return "", "no stored credential", nil
 		}
-		return "", string(configKeySource(profileName))
+		key, err := settings.APIKey.Resolve()
+		if err != nil {
+			return "", string(configKeySource(profileName)), err
+		}
+		return strings.TrimSpace(key), string(configKeySource(profileName)), nil
 	}
 	if opts.keySet && strings.TrimSpace(opts.key) != "" {
-		return strings.TrimSpace(opts.key), string(envconfig.KeySourceFlag)
+		return strings.TrimSpace(opts.key), string(envconfig.KeySourceFlag), nil
 	}
 	if env := envconfig.EnvAPIKey(); env != "" {
-		return env, string(envconfig.KeySourceEnv)
+		return env, string(envconfig.KeySourceEnv), nil
 	}
 	if settings.APIKey != nil {
-		return "", string(envconfig.KeySourceConfig)
+		key, err := settings.APIKey.Resolve()
+		if err != nil {
+			return "", string(envconfig.KeySourceConfig), err
+		}
+		return strings.TrimSpace(key), string(envconfig.KeySourceConfig), nil
 	}
-	return "", "no credential"
+	return "", "no credential", nil
 }
 
 // doctorCredentialLine prints the source, never the value, and adds the day
@@ -601,14 +604,14 @@ func doctorEndpoint(profileName string, cfg *config.Config, settings config.Sett
 	if !resolved {
 		return "", nil
 	}
+	envconfig.SetBaseURL(opts.url)
+	envconfig.SetConfigBaseURL(settings.BaseURL)
 	if err := sealEndpoint(profileName, settings, opts.urlSet, opts.url); err != nil {
-		return redactURL(settings.BaseURL), err
+		return redactURL(envconfig.BaseURL()), err
 	}
 	if err := checkBaseURLSources(cfg, profileName, opts.urlSet, opts.url); err != nil {
 		return redactURL(doctorNamedURL(opts.url, settings.BaseURL)), err
 	}
-	envconfig.SetBaseURL(opts.url)
-	envconfig.SetConfigBaseURL(settings.BaseURL)
 	return redactURL(envconfig.BaseURL()), nil
 }
 
@@ -770,6 +773,13 @@ func doctorDefaultLine(settings config.Settings, res doctorRequestResult, resolv
 	line := doctorCheck{Name: "default"}
 	if !resolved {
 		line.Status, line.Detail = doctorNA, "not checked: the profile is not resolved"
+		return line
+	}
+	if !res.sent {
+		line.Status, line.Detail = doctorNA, "not checked: no request was sent"
+		if settings.DefaultModel != "" {
+			line.Subject = settings.DefaultModel
+		}
 		return line
 	}
 	if settings.DefaultModel == "" {

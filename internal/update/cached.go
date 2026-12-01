@@ -27,10 +27,11 @@ func ReadCachedCheck() CachedCheck {
 	if c.Current == "" && c.Checked == 0 && c.Latest == "" {
 		return CachedCheck{}
 	}
-	return CachedCheck{
-		Current: c.Current,
-		Checked: time.Unix(c.Checked, 0),
-		Latest:  c.Latest,
-		Present: true,
+	check := CachedCheck{Current: c.Current, Latest: c.Latest, Present: true}
+	// A record with no numeric stamp (an older schema, or a partial write) has
+	// no check time to report: time.Unix(0, 0) would read as 1970.
+	if c.Checked != 0 {
+		check.Checked = time.Unix(c.Checked, 0)
 	}
+	return check
 }

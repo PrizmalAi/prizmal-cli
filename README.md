@@ -253,7 +253,7 @@ credential device login, ~/.prizmal/device.key  expires in 5 days
 tenant     12 models                      ok
 default    frontier                       saved, listed
 claude     no file                        a launch writes none
-codex      ~/.codex/prizmal.config.toml   points at this switch
+codex      ~/.codex/prizmal.config.toml   points at api.staging.example, warning
 cline      ~/.cline/data                  points at this switch
 kilo       no file                        a launch writes none
 opencode   no file                        a launch writes none

@@ -80,6 +80,14 @@ func (h *doctorHarness) requests() int {
 	return h.handled
 }
 
+// paths returns what the stub was asked for, under the lock the handler
+// appends with.
+func (h *doctorHarness) requestPaths() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.paths...)
+}
+
 func (h *doctorHarness) lastAuth() string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -223,7 +231,7 @@ func TestDoctorDoesNotRunTheUpdateCheck(t *testing.T) {
 	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
 		t.Fatalf("the command wrote %s", cachePath)
 	}
-	for _, p := range h.paths {
+	for _, p := range h.requestPaths() {
 		if strings.HasPrefix(p, "/v1/cli/releases") {
 			t.Fatalf("the command asked the Switch for releases at %s", p)
 		}
@@ -515,6 +523,74 @@ func TestDoctorBoundsTheRequestAtFiveSeconds(t *testing.T) {
 	elapsed := time.Since(start)
 	if elapsed > 7*time.Second {
 		t.Fatalf("the command took %s; the request has no 5 s deadline", elapsed)
+	}
+}
+
+// The default line never compares a saved model with a list nobody fetched:
+// a refused selection sends no request, so the line is not checked.
+func TestDoctorDoesNotWarnAboutTheDefaultWithNoRequest(t *testing.T) {
+	h := newDoctorHarness(t)
+	h.writeConfig(map[string]any{
+		"version":  1,
+		"base_url": "https://api.prizmal.ai",
+		"profiles": map[string]any{
+			"staging": map[string]any{
+				"base_url":      h.switchURL,
+				"api_key":       "sk-invented-staging",
+				"default_model": "frontier",
+			},
+		},
+	})
+
+	// The seal refuses this URL, so nothing dials and no list is read.
+	report, _ := h.runJSON("--profile", "staging", "--url", "https://api.prizmal.ai")
+	if got := report.check(t, "switch").Status; got != doctorFail {
+		t.Fatalf("switch line = %q, want fail: the --url names another Switch", got)
+	}
+	line := report.check(t, "default")
+	if line.Status != doctorNA {
+		t.Fatalf("default line = %q, want not applicable: %+v", line.Status, line)
+	}
+	if strings.Contains(line.Detail, "not in the model list") {
+		t.Fatalf("the default line compares a list nobody fetched: %+v", line)
+	}
+}
+
+// An expired device login with a key in the entry falls back to that key, which
+// is what a launch does and what the request must therefore carry.
+func TestDoctorFallsBackToTheEntrysKeyAfterTheDeadline(t *testing.T) {
+	h := newDoctorHarness(t)
+	h.defaultConfig()
+	h.writeDeviceKey("")
+	h.writeTokenCache("", "tok-stale-0123456789", time.Now().Add(-time.Hour), time.Now().Add(-time.Minute))
+
+	report, _ := h.runJSON()
+	line := report.check(t, "credential")
+	if line.Status != doctorWarn {
+		t.Fatalf("credential line = %q, want a warning about the passed deadline: %+v", line.Status, line)
+	}
+	if !strings.Contains(line.Detail, "uses the switch key from") {
+		t.Fatalf("the line does not name the fallback a launch uses: %+v", line)
+	}
+	if auth := h.lastAuth(); auth != "Bearer sk-invented-doctor-key" {
+		t.Fatalf("the request carried %q, want the entry's switch key", auth)
+	}
+}
+
+// The loopback question is answered from the Switch the operator selected.
+func TestDoctorNeedsNoCredentialForALoopbackURLFlag(t *testing.T) {
+	h := newDoctorHarness(t)
+	// No config file and no key: only --url names a Switch.
+	report, _ := h.runJSON("--url", h.switchURL)
+	line := report.check(t, "credential")
+	if line.Status != doctorOK {
+		t.Fatalf("credential line = %q, want ok for a loopback Switch: %+v", line.Status, line)
+	}
+	if !strings.Contains(line.Detail, "needs none") {
+		t.Fatalf("the line does not say the loopback Switch needs no credential: %+v", line)
+	}
+	if report.Exit != 0 {
+		t.Fatalf("exit = %d, want 0", report.Exit)
 	}
 }
 

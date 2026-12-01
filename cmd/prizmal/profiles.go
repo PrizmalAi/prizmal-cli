@@ -237,6 +237,11 @@ func installProfileAPIKey(profileName string, settings config.Settings, flagKey 
 // because the endpoint decides which Switch would receive the profile's
 // credential.
 func sealProfile(profileName string, settings config.Settings, keySet, urlSet bool, flagURL string) error {
+	// An empty name is the default profile, which keeps every override it
+	// always had.
+	if profileName == "" {
+		profileName = config.DefaultProfileName
+	}
 	if profileName == config.DefaultProfileName {
 		return nil
 	}

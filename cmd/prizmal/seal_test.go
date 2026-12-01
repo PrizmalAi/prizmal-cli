@@ -62,6 +62,14 @@ func TestSealProfileRefusesTheFlagsThatWouldCrossProfiles(t *testing.T) {
 	}
 }
 
+// TestSealProfileKeepsTheDefaultProfilesOverrides covers the empty name: it is
+// the default profile, and the default profile keeps --api-key and --url.
+func TestSealProfileKeepsTheDefaultProfilesOverrides(t *testing.T) {
+	if err := sealProfile("", config.Settings{}, true, true, "https://api.prizmal.ai"); err != nil {
+		t.Fatalf("sealProfile refused the default profile: %v", err)
+	}
+}
+
 // TestSealProfileWithoutAProfileURL covers a named profile whose entry has no
 // base_url: selection already refuses it, so the seal reports the Switch it
 // cannot compare rather than accepting the flag.
