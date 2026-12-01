@@ -7,11 +7,15 @@
 | What | Where |
 |---|---|
 | Provider, endpoint, key, models, selected model | the inline config in `OPENCODE_CONFIG_CONTENT` |
-| Search tool | `OPENCODE_CONFIG_DIR`, set to `~/.cache/prizmal/opencode` |
+| Web search | `OPENCODE_CONFIG_DIR`, set to `~/.cache/prizmal/opencode`: a `plugin/` module on OpenCode 2.x, a `tool/` module on 1.x |
 
 The inline config declares the `prizmal` provider (`@ai-sdk/openai-compatible`), its endpoint, an `apiKey`, the model list, and `"model": "prizmal/<your-model>"`. The provider's `options.headers` carries the CLI's version as `x-prizmal-client-version` on every request, so the Switch can tell which CLI build a request came from. Without the CLI, nothing sends the header, and the Switch counts that as an unknown version. It also turns off OpenCode's built-in websearch tool, which posts to OpenCode's own hosted backends rather than the Switch.
 
 Each model also sets `limit.context` to 1,000,000, the window the Switch rules for every model, and `limit.output` to 32,000. Without `limit.context`, OpenCode assumes no window and doesn't compact a session until the provider refuses it. With it, OpenCode compacts at 968,000 tokens, the window less the output budget.
+
+## Web search
+
+OpenCode 2.x has no `tool/` directory: a plugin registers the tool through `ctx.tool.transform`, and the launch writes `prizmal_search.ts` under `plugin/`. OpenCode 1.x globs `tool/` and loads the same tool as a module there. Either shape sends the query to the Switch's `/responses` endpoint with server-side web search, so no request goes to OpenCode's hosted search backends, and either is removed when the next launch writes the other.
 
 Prizmal writes no OpenCode state. The model picker's Recent list, the prompt history and the interface toggles are OpenCode's own, in its usual state directory, and every project shares them. Your sessions, sign-ins and settings stay there too.
 
@@ -29,9 +33,9 @@ OpenCode talks chat completions to the Switch by default. `prizmal --api respons
 
 OpenCode can refresh a device token during a session, so a `prizmal opencode` launch runs in device mode on a machine signed in with a device key.
 
-Device mode puts no key in the inline config. The launch writes a small plugin to `~/.cache/prizmal/opencode/plugin/prizmal_auth.ts`, the directory `OPENCODE_CONFIG_DIR` already names for the search tool. Its `chat.headers` hook runs `prizmal auth token` before every request to the `prizmal` provider and sets the `Authorization` header from what it prints, so a session that outlives one device token keeps working. The command reuses a cached token until it is close to expiry, so most requests cost one short subprocess. If the command fails, the request goes out with no header and the Switch answers `401`. The plugin holds a command, not a key, and a launch that is not in device mode removes it. The search tool does the same: in device mode it runs `prizmal auth token` for each search instead of reading a key from the environment.
+Device mode puts no key in the inline config. The launch writes a small plugin to `~/.cache/prizmal/opencode/plugin/prizmal_auth.ts`, the directory `OPENCODE_CONFIG_DIR` already names for the search plugin. Its `Plugin.define` setup registers the `model.request` session hook, which runs `prizmal auth token` before every request to the `prizmal` provider and sets the `Authorization` header from what it prints, so a session that outlives one device token keeps working. The command reuses a cached token until it is close to expiry, so most requests cost one short subprocess. If the command fails, the request goes out with no header and the Switch answers `401`. The plugin holds a command, not a key, and a launch that is not in device mode removes it. The search tool does the same: in device mode it runs `prizmal auth token` for each search instead of reading a key from the environment.
 
-This needs an OpenCode release that has the `chat.headers` hook (1.2.0 or later).
+The launch needs OpenCode 2.4.3 or later. An older install stops the launch with an upgrade offer, and a 1.x install upgrades to the 2.x line with `opencode upgrade --major`.
 
 ## Restore
 

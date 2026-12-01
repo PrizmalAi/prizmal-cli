@@ -63,12 +63,12 @@ jobs:
       - name: Install the pinned opencode
         if: runner.os != 'Windows'
         run: |
-          curl -fsSL https://opencode.ai/install | bash -s -- --version "$(cat cmd/prizmal/testdata/terminal/opencode/opencode-version)"
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$(cat cmd/prizmal/testdata/terminal/opencode/opencode-version)"
           echo "$HOME/.opencode/bin" >>"$GITHUB_PATH"
       # The install script has no Windows build; the npm package carries the same release.
       - name: Install the pinned opencode
         if: runner.os == 'Windows'
-        run: npm install -g "opencode-ai@$(cat cmd/prizmal/testdata/terminal/opencode/opencode-version)"
+        run: npm install -g "@opencode/cli@$(cat cmd/prizmal/testdata/terminal/opencode/opencode-version)"
       - name: Launch opencode through prizmal
         env:
           PRIZMAL_HARNESS_LAUNCH: require
@@ -113,7 +113,7 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then brew install tmux; else sudo apt-get update -qq && sudo apt-get install -y -qq tmux; fi
       - name: Install the pinned opencode
         run: |
-          curl -fsSL https://opencode.ai/install | bash -s -- --version "$(cat cmd/prizmal/testdata/terminal/opencode/opencode-version)"
+          curl -fsSL https://opencode.ai/v2/install | bash -s -- --version "$(cat cmd/prizmal/testdata/terminal/opencode/opencode-version)"
           echo "$HOME/.opencode/bin" >>"$GITHUB_PATH"
       - name: Compare terminal baselines
         env:
@@ -141,7 +141,7 @@ jobs:
         with:
           node-version: 22
       - name: Install the pinned opencode
-        run: npm install -g "opencode-ai@$(cat cmd/prizmal/testdata/terminal/opencode/opencode-version)"
+        run: npm install -g "@opencode/cli@$(cat cmd/prizmal/testdata/terminal/opencode/opencode-version)"
       - name: Check OpenCode compacts at the declared window
         env:
           PRIZMAL_HARNESS_LAUNCH: require

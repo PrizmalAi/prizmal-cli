@@ -7,17 +7,18 @@
 
 
 
-                        Select model                                     esc
+                        Search models                                    esc
 
-                        Search
+                        Prizmal
+                    ┃ ▪ smart
 
-                        Recent
-             ┃        ● smart Prizmal
+
+             ┃          connect integration ctrl+a           favorite ctrl+f
              ┃  Ask
-             ┃          Connect provider ctrl+a  Favorite ctrl+f
-             ┃  Buil
+             ┃
+             ┃  Build · smart Prizmal
              ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
-                                                             tab agents  ctrl+p commands
+             ~/project                                 shift+tab agents  ctrl+p commands
 
 
 
@@ -25,5 +26,4 @@
 
 
 
-
-  ~/project                                                                                 1.19.3
+                                                                                             2.4.3

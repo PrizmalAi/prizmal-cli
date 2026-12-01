@@ -38,10 +38,13 @@ func TestOpenCodeUsableComparesTheInstalledVersionWithTheFloor(t *testing.T) {
 	}{
 		{out: "1.18.34\n", tooOld: true},
 		{out: "1.9.99\n", tooOld: true},
+		{out: "1.19.10\n", tooOld: true},
+		{out: "2.0.0\n", tooOld: true},
+		{out: "opencode v2.4.2\n", tooOld: true},
 		{out: openCodeMinVersion + "\n"},
+		{out: "opencode v" + openCodeMinVersion + "\n"},
 		{out: "v" + openCodeMinVersion + "\n"},
-		{out: "1.19.10\n"},
-		{out: "2.0.0\n"},
+		{out: "2.4.4\n"},
 	} {
 		withOpenCodeVersion(t, tc.out)
 		err := checkOpenCodeVersion()

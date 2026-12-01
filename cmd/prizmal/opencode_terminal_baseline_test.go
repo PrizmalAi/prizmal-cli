@@ -11,7 +11,7 @@ import (
 var (
 	stepOpencodePrompt     = baselineStep{waitFor: "Build · smart"}
 	stepOpencodeOpenModels = baselineStep{literal: "/models"}
-	stepOpencodeModels     = baselineStep{key: "Enter", waitFor: "Select model"}
+	stepOpencodeModels     = baselineStep{key: "Enter", waitFor: "Search models"}
 )
 
 // opencodeBaselineHarness is the real OpenCode, run by the cases that name it.

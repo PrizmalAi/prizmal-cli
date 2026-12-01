@@ -53,7 +53,9 @@ func pinnedHarnessDir(t *testing.T, binary, label, versionFile string, field int
 	if field < 0 {
 		field += len(fields)
 	}
-	if field < 0 || field >= len(fields) || fields[field] != want {
+	// OpenCode 1.x prints a bare version and 2.x prints "opencode v2.4.3", so a
+	// leading "v" is not part of the version a pin records.
+	if field < 0 || field >= len(fields) || strings.TrimPrefix(fields[field], "v") != strings.TrimPrefix(want, "v") {
 		return "", fmt.Sprintf("%s %s is installed, and the baselines were recorded with %s", label, strings.TrimSpace(string(out)), want)
 	}
 	return filepath.Dir(path), ""
