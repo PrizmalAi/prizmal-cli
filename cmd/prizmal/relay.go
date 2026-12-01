@@ -36,6 +36,10 @@ func launchTokenSource(deviceMode bool, switchKey string) (relay.TokenSource, er
 		return nil, err
 	}
 	client := device.NewClient(envconfig.BaseURL())
+	dir, err := device.Dir()
+	if err != nil {
+		return nil, err
+	}
 	var tokenMu sync.Mutex
 	return func(ctx context.Context) (string, error) {
 		// Parallel harness requests share one cache file. Serialize cache
@@ -43,30 +47,26 @@ func launchTokenSource(deviceMode bool, switchKey string) (relay.TokenSource, er
 		tokenMu.Lock()
 		defer tokenMu.Unlock()
 
-		refresh := relay.IsRefresh(ctx)
-		loads := 0
+		// On a 401 the bearer that request carried was refused, so that token
+		// must not be reused. The relay names it, because the cache may already
+		// hold a token a parallel request wrote, and that newer token is what
+		// the replay needs: refusing the cache's token instead would refresh
+		// again and hit the Switch's one-refresh-per-30-seconds rule.
+		refused := relay.RefusedToken(ctx)
 		load := func() *device.CachedToken {
-			loads++
-			// On a 401 the cached bearer was refused, so the first load skips
-			// it. HelperToken can still call load again after a 429 and reuse a
-			// token a parallel helper saved.
-			if refresh && loads == 1 {
-				return nil
-			}
 			cached, err := device.LoadCachedToken()
 			if err != nil {
 				return nil
 			}
+			if cached != nil && refused != "" && cached.Token == refused {
+				return nil
+			}
 			return cached
 		}
-		value, cached, err := device.HelperToken(client, key, time.Now(), load, time.Sleep)
+		value, _, err := device.HelperToken(client, key, time.Now(),
+			device.TokenCache{Dir: dir, Load: load})
 		if err != nil {
 			return "", err
-		}
-		if cached != nil {
-			if err := cached.Save(); err != nil {
-				return "", err
-			}
 		}
 		return value, nil
 	}, nil
