@@ -1,0 +1,124 @@
+package prizmalcli
+
+import (
+	"os"
+	"strings"
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
+
+// opencodeWorkflow is the part of .github/workflows/opencode.yml this test
+// reads.
+type opencodeWorkflow struct {
+	Jobs map[string]struct {
+		Steps []struct {
+			Name            string            `yaml:"name"`
+			Uses            string            `yaml:"uses"`
+			If              string            `yaml:"if"`
+			Run             string            `yaml:"run"`
+			Shell           string            `yaml:"shell"`
+			TimeoutMinutes  int               `yaml:"timeout-minutes"`
+			ContinueOnError bool              `yaml:"continue-on-error"`
+			With            map[string]string `yaml:"with"`
+		} `yaml:"steps"`
+	} `yaml:"jobs"`
+}
+
+// TestOpencodeLaunchFailureDiagnostic pins the three properties that keep the
+// hang diagnostic safe: it runs only when the job has already failed, it is
+// bounded, and it uploads what it captured. A diagnostic that changes a passing
+// job's outcome, or that can hang a failing one, costs more than the morning it
+// saves.
+func TestOpencodeLaunchFailureDiagnostic(t *testing.T) {
+	raw, err := os.ReadFile(".github/workflows/opencode.yml")
+	if err != nil {
+		t.Fatalf("read opencode workflow: %v", err)
+	}
+	var wf opencodeWorkflow
+	if err := yaml.Unmarshal(raw, &wf); err != nil {
+		t.Fatalf("parse opencode workflow: %v", err)
+	}
+
+	launch, ok := wf.Jobs["launch"]
+	if !ok {
+		t.Fatal("the workflow has no launch job")
+	}
+
+	var captures []int
+	upload := -1
+	for i, s := range launch.Steps {
+		switch {
+		case strings.HasPrefix(s.Name, "Diagnose a hung launch"):
+			captures = append(captures, i)
+		case strings.HasPrefix(s.Uses, "actions/upload-artifact@"):
+			if upload >= 0 {
+				t.Fatalf("two upload-artifact steps: %q and %q", launch.Steps[upload].Name, s.Name)
+			}
+			upload = i
+		}
+	}
+	if len(captures) == 0 {
+		t.Fatal("the launch job has no failure diagnostic step")
+	}
+	if upload < 0 {
+		t.Fatal("the launch job uploads no diagnostic artifact")
+	}
+
+	for _, i := range captures {
+		s := launch.Steps[i]
+		if !strings.Contains(s.If, "failure()") {
+			t.Errorf("step %q runs with `if: %q`, want it gated on failure()", s.Name, s.If)
+		}
+		if !s.ContinueOnError {
+			t.Errorf("step %q can fail the job; want continue-on-error: true", s.Name)
+		}
+		if s.TimeoutMinutes <= 0 || s.TimeoutMinutes > 2 {
+			t.Errorf("step %q has timeout-minutes %d, want 1 or 2", s.Name, s.TimeoutMinutes)
+		}
+		if s.Shell != "pwsh" && !strings.Contains(s.Run, "timeout 20s") {
+			t.Errorf("step %q does not bound its commands with `timeout 20s`", s.Name)
+		}
+		if s.Shell == "pwsh" {
+			continue
+		}
+		// The harness tests start prizmal with HOME under the runner's temp
+		// directory, so the log sits seven levels below that root:
+		// prizmal-launch-N/home/.local/share/opencode/log/opencode.log. A
+		// shallower bound finds nothing and the artifact loses the one section
+		// that explains the stall.
+		if !strings.Contains(s.Run, "-maxdepth 8") {
+			t.Errorf("step %q searches for opencode's log too shallowly; the sandbox puts it deeper than that", s.Name)
+		}
+		// The runner executes this under `bash -e -o pipefail`. An unguarded
+		// find that fails, or a head that closes its pipe, would end the step
+		// before the disk section is written. The assignment spans two lines,
+		// so the guard sits at the end of the pipeline, not on the first line.
+		if strings.Contains(s.Run, "log=$(timeout 20s find") && !strings.Contains(s.Run, "head -n 1) || true") {
+			t.Errorf("step %q assigns the log without `|| true`; set -e would end the capture", s.Name)
+		}
+	}
+	if got := len(captures); got < 2 {
+		t.Errorf("got %d diagnostic steps, want a bash and a Windows one", got)
+	}
+
+	u := launch.Steps[upload]
+	if !strings.Contains(u.If, "failure()") {
+		t.Errorf("upload step %q runs with `if: %q`, want it gated on failure()", u.Name, u.If)
+	}
+	if !u.ContinueOnError {
+		t.Errorf("upload step %q can fail the job; want continue-on-error: true", u.Name)
+	}
+	if name := u.With["name"]; !strings.Contains(name, "matrix.os") {
+		t.Errorf("upload artifact name = %q, want one artifact per matrix job", name)
+	}
+	if u.With["path"] == "" {
+		t.Error("upload step names no path")
+	}
+	if u.With["retention-days"] == "" {
+		t.Error("upload step sets no retention-days, so the artifact would live for the default 90")
+	}
+	if got := u.With["if-no-files-found"]; got != "ignore" {
+		t.Errorf("upload step if-no-files-found = %q, want ignore so a missing capture is not a second failure", got)
+	}
+}

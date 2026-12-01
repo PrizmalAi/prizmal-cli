@@ -90,6 +90,87 @@ jobs:
           PRIZMAL_HARNESS_LAUNCH: require
         run: go test -count=1 -v -run 'TestOpenCodeRunSendsOnlyRoutableNames$|TestOpenCodeRunsInTwoProjectsKeepTheirModelsAndLeaveState$' ./internal/launcher/opencode
 
+      # A hung launch is the failure this workflow sees, and the run otherwise
+      # says only that opencode printed no reply. These two steps capture what
+      # it was waiting on, and they are bounded so a diagnostic can never fail
+      # or hang a job: every command runs under timeout 20, the step under two
+      # minutes, and continue-on-error keeps a capture failure out of the job.
+      # The upload runs on failure too, because the capture step above is
+      # allowed to fail without failing the job.
+      - name: Diagnose a hung launch
+        if: failure() && runner.os != 'Windows'
+        continue-on-error: true
+        timeout-minutes: 2
+        run: |
+          out="$RUNNER_TEMP/opencode-diagnostic.txt"
+          {
+            echo "== process tree (opencode, bun, node, npm)"
+            timeout 20s ps -ef --forest 2>&1 | grep -Ei 'opencode|bun|node|npm' || true
+            echo
+            echo "== sockets (opencode, bun, node, npm)"
+            timeout 20s ss -tanp 2>&1 | grep -Ei 'opencode|bun|node|npm|SYN-SENT|ESTAB' || true
+            echo
+            echo "== opencode log, last 50 lines"
+            # The harness tests start prizmal with HOME under the runner's temp
+            # directory, so opencode's log lands there, not in the job's HOME:
+            # <temp>/prizmal-launch-N/home/.local/share/opencode/log/opencode.log.
+            # The depth covers that, and `|| true` keeps a failing find, or a
+            # head that closes the pipe, from ending the step under set -e.
+            log="$HOME/.local/share/opencode/log/opencode.log"
+            if [ ! -f "$log" ]; then
+              log=$(timeout 20s find "${RUNNER_TEMP:-/tmp}" /tmp -maxdepth 8 \
+                -path '*/.local/share/opencode/log/opencode.log' 2>/dev/null | head -n 1) || true
+            fi
+            if [ -n "$log" ] && [ -f "$log" ]; then timeout 20s tail -n 50 "$log" || true; else echo "no opencode log found under $HOME, $RUNNER_TEMP or /tmp"; fi
+            echo
+            echo "== disk"
+            timeout 20s df -h / 2>&1 || true
+            timeout 20s df -h /tmp 2>&1 || true
+          } >"$out" 2>&1
+          echo "wrote $out"
+      - name: Diagnose a hung launch (Windows)
+        if: failure() && runner.os == 'Windows'
+        continue-on-error: true
+        timeout-minutes: 2
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'opencode-diagnostic.txt'
+          $names = 'opencode|bun|node|npm'
+          "== process tree ($names)" | Out-File $out
+          Get-CimInstance Win32_Process |
+            Where-Object { $_.Name -match $names } |
+            Select-Object ProcessId, ParentProcessId, Name, CommandLine |
+            Out-File $out -Append
+          "== sockets" | Out-File $out -Append
+          $pids = (Get-Process opencode, bun, node, npm -ErrorAction SilentlyContinue).Id
+          Get-NetTCPConnection -ErrorAction SilentlyContinue |
+            Where-Object { $pids -contains $_.OwningProcess } |
+            Select-Object State, LocalAddress, LocalPort, RemoteAddress, RemotePort, OwningProcess |
+            Out-File $out -Append
+          "== opencode log, last 50 lines" | Out-File $out -Append
+          # The harness tests start prizmal with HOME under the runner's temp
+          # directory, so opencode's log lands there, not in the profile.
+          $log = Join-Path $env:USERPROFILE '.local\share\opencode\log\opencode.log'
+          if (-not (Test-Path $log)) {
+            # The harness tests put HOME under the runner's temp directory, and
+            # opencode's log sits seven levels below it.
+            $log = Get-ChildItem $env:TEMP -Recurse -Depth 8 -Filter opencode.log -ErrorAction SilentlyContinue |
+              Sort-Object LastWriteTime -Descending | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if ($log -and (Test-Path $log)) { Get-Content $log -Tail 50 | Out-File $out -Append } else { "no opencode log found" | Out-File $out -Append }
+          "== disk" | Out-File $out -Append
+          Get-PSDrive -PSProvider FileSystem | Select-Object Name, Used, Free | Out-File $out -Append
+          "wrote $out"
+      - name: Upload the launch diagnostic
+        if: failure()
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opencode-diagnostic-${{ matrix.os }}
+          path: ${{ runner.temp }}/opencode-diagnostic.txt
+          retention-days: 3
+          if-no-files-found: ignore
+
   terminal-baselines:
     # tmux has no native Windows build, and running it under WSL would test
     # Linux again, so the screen baselines run on Linux and macOS only.
