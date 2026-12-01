@@ -40,6 +40,7 @@ func TestOpenCodeV2LaunchWritesTheSearchPlugin(t *testing.T) {
 		openCodeSearchURLEnv,
 		"Bun.spawn(",
 		`"auth", "token"`,
+		"content:",
 	} {
 		if !strings.Contains(source, want) {
 			t.Errorf("2.x search plugin lacks %q", want)
