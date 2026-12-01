@@ -584,17 +584,7 @@ func TestNonStreamingToolCallReportsToolCallsFinishReason(t *testing.T) {
 	srv := New()
 	defer srv.Close()
 
-	resp := postWithAuth(t, srv.URL+"/v1/chat/completions", `{"model":"prizmal/stub","messages":[{"role":"user","content":"use stub-tool"}]}`)
-	defer func() { _ = resp.Body.Close() }()
-	var body map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		t.Fatal(err)
-	}
-	choices, _ := body["choices"].([]any)
-	if len(choices) == 0 {
-		t.Fatalf("no choices in %v", body)
-	}
-	first, _ := choices[0].(map[string]any)
+	first := firstChatChoice(t, srv.URL, `{"model":"prizmal/stub","messages":[{"role":"user","content":"use stub-tool"}]}`)
 	msg, _ := first["message"].(map[string]any)
 	if _, ok := msg["tool_calls"].([]any); !ok {
 		t.Fatalf("expected a tool_calls message, got %v", msg)
@@ -841,15 +831,7 @@ func TestToolStepsSkipARequestThatOffersNoTools(t *testing.T) {
 	defer srv.Close()
 
 	call := func(body string) map[string]any {
-		resp := postWithAuth(t, srv.URL+"/v1/chat/completions", body)
-		defer func() { _ = resp.Body.Close() }()
-		var decoded map[string]any
-		if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
-			t.Fatal(err)
-		}
-		choices, _ := decoded["choices"].([]any)
-		first, _ := choices[0].(map[string]any)
-		msg, _ := first["message"].(map[string]any)
+		msg, _ := firstChatChoice(t, srv.URL, body)["message"].(map[string]any)
 		return msg
 	}
 
@@ -866,4 +848,22 @@ func TestToolStepsSkipARequestThatOffersNoTools(t *testing.T) {
 	if function["name"] != "lookup" {
 		t.Fatalf("tool call = %v, want lookup", function)
 	}
+}
+
+// firstChatChoice posts body to the stub's non-streaming chat completions
+// route and returns the answer's first choice.
+func firstChatChoice(t *testing.T, srvURL, body string) map[string]any {
+	t.Helper()
+	resp := postWithAuth(t, srvURL+"/v1/chat/completions", body)
+	defer func() { _ = resp.Body.Close() }()
+	var decoded map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+		t.Fatal(err)
+	}
+	choices, _ := decoded["choices"].([]any)
+	if len(choices) == 0 {
+		t.Fatalf("no choices in %v", decoded)
+	}
+	first, _ := choices[0].(map[string]any)
+	return first
 }
