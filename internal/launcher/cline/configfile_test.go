@@ -14,7 +14,11 @@ import (
 // providers.json that tree never had.
 func TestConfigFileJudgesALegacyEndpointByItsOwnFile(t *testing.T) {
 	home := t.TempDir()
+	// os.UserHomeDir reads HOME on Unix and USERPROFILE on Windows, and
+	// fileutil.BackupDir is built from it, so the test keeps both inside its
+	// own directory on every platform.
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	dataDir := filepath.Join(home, ".cline", "data")
 	if err := os.MkdirAll(dataDir, 0o755); err != nil {
 		t.Fatal(err)
