@@ -88,8 +88,10 @@ func TestOpencodeLaunchFailureDiagnostic(t *testing.T) {
 		if s.TimeoutMinutes <= 0 || s.TimeoutMinutes > 2 {
 			t.Errorf("step %q has timeout-minutes %d, want 1 or 2", s.Name, s.TimeoutMinutes)
 		}
-		if s.Shell != "pwsh" && !strings.Contains(s.Run, "timeout 20s") {
-			t.Errorf("step %q does not bound its commands with `timeout 20s`", s.Name)
+		// macOS has no timeout(1), so the bound is the script's own wrapper:
+		// it uses timeout, then gtimeout from coreutils, and says so.
+		if s.Shell != "pwsh" && !strings.Contains(s.Run, "tmo()") {
+			t.Errorf("step %q has no bounded-command wrapper", s.Name)
 		}
 		if s.Shell == "pwsh" {
 			continue
@@ -137,7 +139,7 @@ func TestOpencodeLaunchFailureDiagnostic(t *testing.T) {
 	}
 
 	u := launch.Steps[upload]
-	if !strings.Contains(u.If, "failure()") {
+	if !strings.HasPrefix(gateExpression(u.If), "failure()") {
 		t.Errorf("upload step %q runs with `if: %q`, want it gated on failure()", u.Name, u.If)
 	}
 	if !u.ContinueOnError {
