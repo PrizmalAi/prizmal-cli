@@ -101,6 +101,14 @@ checks: a profile the file does not hold, or a flag it does not know.
 // cmdDoctor parses doctor's own flags, prints the report, and exits with the
 // status the checks produced.
 func cmdDoctor(cmd *cobra.Command, args []string) error {
+	// cobra hands a subcommand the rest of the line, so `prizmal --list doctor`
+	// arrives here as an unknown flag. --list answers a question about the
+	// tenant and doctor is a command of its own, so the refusal names the
+	// command that answers it instead of a bare parse error.
+	if listFlag || slices.Contains(args, "--list") || slices.Contains(args, "-l") {
+		_, _ = fmt.Fprintln(cmd.ErrOrStderr(), "error: --list prints this key's model names and does not run a command; run `prizmal --list`")
+		os.Exit(3)
+	}
 	opts, err := parseDoctorArgs(args)
 	if errors.Is(err, pflag.ErrHelp) {
 		return cmd.Help()
@@ -552,6 +560,13 @@ func doctorCredentialLine(profileName string, state doctorCredentialState, opts 
 	}
 	if state.bearer == "" {
 		line.Subject = doctorSealNote(profileName, state.source)
+		// A loopback Switch needs no credential at all, and that is true of a
+		// sealed profile as much as of the default one.
+		if isLoopbackHost() {
+			line.Subject = "no credential"
+			line.Status, line.Detail = doctorOK, "this Switch needs none"
+			return line
+		}
 		if state.source == "no stored credential" {
 			line.Status = doctorFail
 			line.Detail = "the profile holds no key"

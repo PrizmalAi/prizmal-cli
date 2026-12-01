@@ -70,6 +70,18 @@ func TestSealProfileKeepsTheDefaultProfilesOverrides(t *testing.T) {
 	}
 }
 
+// TestSealEndpointTreatsAnEmptyNameAsTheDefault keeps the two halves of the
+// seal in step with sealProfile: the empty name is the default profile, which
+// may name no Switch.
+func TestSealEndpointTreatsAnEmptyNameAsTheDefault(t *testing.T) {
+	if err := sealEndpoint("", config.Settings{}, false, ""); err != nil {
+		t.Fatalf("sealEndpoint refused the default profile: %v", err)
+	}
+	if err := sealCredential("", true); err != nil {
+		t.Fatalf("sealCredential refused the default profile: %v", err)
+	}
+}
+
 // TestSealProfileWithoutAProfileURL covers a named profile whose entry has no
 // base_url: selection already refuses it, so the seal reports the Switch it
 // cannot compare rather than accepting the flag.

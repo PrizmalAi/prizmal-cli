@@ -2,10 +2,13 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -591,6 +594,61 @@ func TestDoctorNeedsNoCredentialForALoopbackURLFlag(t *testing.T) {
 	}
 	if report.Exit != 0 {
 		t.Fatalf("exit = %d, want 0", report.Exit)
+	}
+}
+
+// A sealed profile on a loopback Switch needs no credential either: the report
+// says so rather than failing a profile that has no key to hold.
+func TestDoctorNeedsNoCredentialForASealedLoopbackProfile(t *testing.T) {
+	h := newDoctorHarness(t)
+	h.writeConfig(map[string]any{
+		"version":  1,
+		"base_url": "https://api.prizmal.ai",
+		"profiles": map[string]any{
+			"local": map[string]any{"base_url": h.switchURL},
+		},
+	})
+
+	report, _ := h.runJSON("--profile", "local")
+	line := report.check(t, "credential")
+	if line.Status != doctorOK {
+		t.Fatalf("credential line = %q, want ok on a loopback Switch: %+v", line.Status, line)
+	}
+	if !strings.Contains(line.Detail, "needs none") {
+		t.Fatalf("the line does not say the loopback Switch needs no credential: %+v", line)
+	}
+	if report.Exit != 0 {
+		t.Fatalf("exit = %d, want 0", report.Exit)
+	}
+}
+
+// --list answers a question about the tenant, and doctor is a command of its
+// own: cobra hands the pair to the command, so the doctor refuses rather than
+// print a report where the operator asked for model names.
+func TestDoctorRefusesListRatherThanAnswerForIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("subprocess test in short mode")
+	}
+	if runtime.GOOS == "windows" {
+		t.Skip("the subprocess environment here is POSIX")
+	}
+	bin := buildPrizmalTestBinary(t)
+	home := t.TempDir()
+	writeUpdateConfig(t, home, map[string]any{"version": 1, "api_key": "sk-invented"})
+
+	cmd := exec.Command(bin, "--list", "doctor")
+	cmd.Env = []string{
+		"HOME=" + home,
+		"PATH=" + strings.Join([]string{"/usr/bin", "/bin"}, string(filepath.ListSeparator)),
+		"PRIZMAL_ENV=testing",
+	}
+	out, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	if !errors.As(err, &exit) || exit.ExitCode() != 3 {
+		t.Fatalf("prizmal --list doctor = %v, want exit 3:\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "prizmal --list") {
+		t.Fatalf("the refusal does not name the command that lists:\n%s", out)
 	}
 }
 

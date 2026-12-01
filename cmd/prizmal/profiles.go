@@ -281,6 +281,9 @@ func refusalKind(err error) (sealKind, bool) {
 // sealCredential keeps a named profile's credential its own: a flag that would
 // replace it is refused.
 func sealCredential(profileName string, keySet bool) error {
+	if profileName == "" {
+		profileName = config.DefaultProfileName
+	}
 	if profileName == config.DefaultProfileName || !keySet {
 		return nil
 	}
@@ -292,6 +295,9 @@ func sealCredential(profileName string, keySet bool) error {
 // another Switch is refused, and the refusal quotes both so the operator can see
 // which of the two is wrong.
 func sealEndpoint(profileName string, settings config.Settings, urlSet bool, flagURL string) error {
+	if profileName == "" {
+		profileName = config.DefaultProfileName
+	}
 	if profileName == config.DefaultProfileName {
 		return nil
 	}

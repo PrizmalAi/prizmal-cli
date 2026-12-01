@@ -47,10 +47,13 @@ func (c *Cline) ConfigFile() (launch.ConfigFile, error) {
 		cf.Unreadable = true
 		return cf, nil
 	}
+	statePath := clineLegacyGlobalStatePath(dataDir)
 	for _, key := range clineHostKeys() {
 		if base, _ := state[key].(string); strings.TrimSpace(base) != "" {
 			cf.Endpoint = strings.TrimSpace(base)
-			cf.Owned = ownedClineEndpoint(cf.Endpoint, providersPath)
+			// The backup to look for is the copy of the file this endpoint
+			// came from: a legacy tree has no providers.json at all.
+			cf.Owned = ownedClineEndpoint(cf.Endpoint, statePath)
 			return cf, nil
 		}
 	}

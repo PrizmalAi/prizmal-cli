@@ -264,7 +264,7 @@ updates    checked 3 hours ago
 
 The lines are the CLI version and the release it was told about, the config file, the profile, the Switch and its round trip, the credential's source (never its value), the tenant's model count, the saved default, one line per harness whose file names a Switch, and the release-check cache. The three harnesses that get their endpoint on the command line write no file, and their line says so.
 
-The command sends one `GET /v1/models`, bounded at five seconds, with the credential a launch would send, and never mints a token: a stale device cache is reported, not refreshed. It changes nothing, so the fix for a harness file that names another Switch is a launch, not a flag here.
+The command sends one `GET /v1/models`, bounded at five seconds, with the credential a launch would send, and never mints a token: a stale device cache is reported, not refreshed. It changes nothing, so the fix for a harness file that names another Switch is not a flag here: a Cline launch rewrites its provider entry, `prizmal --persist pi` rewrites `models.json`, and `prizmal --restore codex` removes the profile file an older build left.
 
 `--json` prints one object with the same records. The exit status is 0 when every check passed or was not applicable, 1 on a warning, 2 on a failure, and 3 when the command could not run its checks: a profile the file does not hold, or a flag it does not know.
 
