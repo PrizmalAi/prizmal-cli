@@ -27,12 +27,23 @@ import (
 type TokenSource func(context.Context) (string, error)
 
 type refreshContextKey struct{}
+type refusedTokenKey struct{}
 
 // IsRefresh reports whether the relay is asking the token source for a
 // replacement after an upstream 401.
 func IsRefresh(ctx context.Context) bool {
 	refresh, _ := ctx.Value(refreshContextKey{}).(bool)
 	return refresh
+}
+
+// RefusedToken returns the bearer the upstream request carried when the Switch
+// answered 401, and "" on any other call. A source that keeps a cache needs it:
+// the token to set aside is the one that was refused, not whatever the cache
+// holds by the time the refresh is asked for, because a parallel request may
+// have replaced it in between.
+func RefusedToken(ctx context.Context) string {
+	token, _ := ctx.Value(refusedTokenKey{}).(string)
+	return token
 }
 
 // Relay accepts only its placeholder, as a bearer or an x-api-key, apart from an opted-in model list, and forwards requests to the
@@ -151,6 +162,7 @@ func (r *Relay) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	}
 
 	refreshCtx := context.WithValue(req.Context(), refreshContextKey{}, true)
+	refreshCtx = context.WithValue(refreshCtx, refusedTokenKey{}, token)
 	refreshed, err := r.token(refreshCtx)
 	if err != nil {
 		_ = resp.Body.Close()

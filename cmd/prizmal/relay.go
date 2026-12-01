@@ -47,17 +47,12 @@ func launchTokenSource(deviceMode bool, switchKey string) (relay.TokenSource, er
 		tokenMu.Lock()
 		defer tokenMu.Unlock()
 
-		refresh := relay.IsRefresh(ctx)
-		// On a 401 the cached bearer was refused, so that token must not be
-		// reused. HelperToken still reads the cache twice before it refreshes,
-		// so the load answers nil for the refused token and lets a token a
-		// parallel helper wrote through.
-		refused := ""
-		if refresh {
-			if cached, err := device.LoadCachedToken(); err == nil && cached != nil {
-				refused = cached.Token
-			}
-		}
+		// On a 401 the bearer that request carried was refused, so that token
+		// must not be reused. The relay names it, because the cache may already
+		// hold a token a parallel request wrote, and that newer token is what
+		// the replay needs: refusing the cache's token instead would refresh
+		// again and hit the Switch's one-refresh-per-30-seconds rule.
+		refused := relay.RefusedToken(ctx)
 		load := func() *device.CachedToken {
 			cached, err := device.LoadCachedToken()
 			if err != nil {

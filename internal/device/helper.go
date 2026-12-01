@@ -124,9 +124,10 @@ func HelperToken(client *Client, key *Key, now time.Time, cache TokenCache) (str
 	// Every other failure says nothing about the credential. A cached token
 	// that will still be valid after a refresh attempt is a credential, so the
 	// helper prints it instead of failing the session that asked. The attempt
-	// itself took time, so the token must outlive it: a token with seconds
-	// left at entry died while the Switch was timing out.
-	if unexpiredFor(cached, now, refreshTimeout) {
+	// itself took time, and so did waiting for the lock when another helper held
+	// it, so the token must outlive both waits: a token with seconds left at
+	// entry died while the Switch was timing out.
+	if unexpiredFor(cached, now, 2*refreshTimeout) {
 		return cached.Token, cached, nil
 	}
 	return "", cached, err
