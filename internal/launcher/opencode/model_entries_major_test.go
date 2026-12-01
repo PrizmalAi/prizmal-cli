@@ -35,26 +35,42 @@ func TestBuildModelEntriesOnV1KeepsReasoningFields(t *testing.T) {
 	}
 }
 
-// On 2.x, reasoning, temperature and attachment are dropped fields: a model
-// entry must not send "reasoning" or "variants" there at all, and instead
-// declares tool_call, the field OpenCode 2.x's config migration reads.
-func TestBuildModelEntriesOnV2DropsReasoningAndSendsToolCall(t *testing.T) {
+// On 2.x a thinking model keeps reasoning and its effort variants, which 2.x's
+// config migration carries into its own variants, and also declares
+// tool_call, the field that migration reads for tool-calling support.
+func TestBuildModelEntriesOnV2KeepsEffortVariantsAndSendsToolCall(t *testing.T) {
 	entries := buildModelEntries([]launch.LaunchModel{thinkingModel("thinks")}, openCodeMajor2)
 	entry, ok := entries["thinks"].(map[string]any)
 	if !ok {
 		t.Fatalf("no entry for thinks: %v", entries)
 	}
-	if _, ok := entry["reasoning"]; ok {
-		t.Errorf("2.x entry still sends reasoning, which 2.x drops with a warning: %v", entry)
+	if entry["reasoning"] != true {
+		t.Errorf("2.x entry lacks reasoning: %v", entry)
 	}
-	if _, ok := entry["variants"]; ok {
-		t.Errorf("2.x entry still sends variants: %v", entry)
+	variants, _ := entry["variants"].(map[string]any)
+	for _, level := range []string{"low", "medium", "high", "max"} {
+		variant, _ := variants[level].(map[string]any)
+		if variant["reasoningEffort"] != level {
+			t.Errorf("2.x variants.%s = %v, want reasoningEffort %q", level, variant, level)
+		}
 	}
 	if entry["tool_call"] != true {
 		t.Errorf("2.x entry lacks tool_call: %v", entry)
 	}
 	if _, ok := entry["modalities"]; !ok {
 		t.Errorf("2.x entry lost modalities, which 2.x still reads: %v", entry)
+	}
+}
+
+// A 2.x model that does not reason gets no variants, as on 1.x.
+func TestBuildModelEntriesOnV2LeavesAPlainModelWithoutVariants(t *testing.T) {
+	entries := buildModelEntries([]launch.LaunchModel{launchtest.TextOnlyModel("plain")}, openCodeMajor2)
+	entry, _ := entries["plain"].(map[string]any)
+	if _, ok := entry["variants"]; ok {
+		t.Errorf("2.x plain entry gained variants: %v", entry)
+	}
+	if entry["tool_call"] != true {
+		t.Errorf("2.x plain entry lacks tool_call: %v", entry)
 	}
 }
 

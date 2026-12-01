@@ -10,11 +10,10 @@ type majorCapabilities struct {
 	// selects the 1.x `chat.headers` plugin.
 	effectAuthPlugin bool
 
-	// dropsReasoningFields is set for a major that silently drops a model
-	// entry's reasoning, temperature and attachment fields (OpenCode 2.x's
-	// config migration logs a warning and keeps going). buildModelEntries
-	// does not send those fields to a major with this set.
-	dropsReasoningFields bool
+	// declaresToolCall is set for a major whose config migration reads a
+	// model entry's "tool_call" field (OpenCode 2.x). buildModelEntries sends
+	// it to a major with this set.
+	declaresToolCall bool
 }
 
 // capabilitiesByMajor is the one capability table, keyed by major. A major
@@ -24,8 +23,8 @@ type majorCapabilities struct {
 var capabilitiesByMajor = map[openCodeMajor]majorCapabilities{
 	openCodeMajor1: {},
 	openCodeMajor2: {
-		effectAuthPlugin:     true,
-		dropsReasoningFields: true,
+		effectAuthPlugin: true,
+		declaresToolCall: true,
 	},
 }
 

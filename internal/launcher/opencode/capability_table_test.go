@@ -21,8 +21,8 @@ func TestCapabilitiesForTable(t *testing.T) {
 			name:  "2.x",
 			major: openCodeMajor2,
 			want: majorCapabilities{
-				effectAuthPlugin:     true,
-				dropsReasoningFields: true,
+				effectAuthPlugin: true,
+				declaresToolCall: true,
 			},
 		},
 		{

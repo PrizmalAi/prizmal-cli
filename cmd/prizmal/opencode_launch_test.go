@@ -192,3 +192,52 @@ func TestHarnessLaunchOpencodeSearchOutlivesOneDeviceToken(t *testing.T) {
 		t.Fatalf("the search request carried the launch's first token %q", searchAuth[0])
 	}
 }
+
+// TestHarnessLaunchOpencodeSendsTheChosenEffort pins that --variant reaches
+// the wire. The stub marks the launch's model as a reasoning model. A run that
+// asks for the high effort must send reasoning_effort "high" on every chat
+// request that offers tools, and a run that names no variant must send none,
+// so the route keeps its own effort.
+func TestHarnessLaunchOpencodeSendsTheChosenEffort(t *testing.T) {
+	skipHarnessLaunchInShortMode(t)
+	harnessPath := harnessLaunchOnPath(t, "opencode")
+
+	for _, tc := range []struct {
+		name string
+		args []string
+		want any
+	}{
+		{name: "high", args: []string{"run", "--variant", "high", harnessLaunchPrompt}, want: "high"},
+		{name: "max", args: []string{"run", "--variant", "max", harnessLaunchPrompt}, want: "max"},
+		{name: "no variant", args: []string{"run", harnessLaunchPrompt}, want: nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := &stubserver.Recorder{}
+			srv := stubserver.NewServer(
+				stubserver.WithEntries(stubserver.Entry{ID: harnessLaunchModel, Reasoning: true}),
+				stubserver.WithRecorder(rec),
+			)
+			t.Cleanup(srv.Close)
+			launchOpencodeToReply(t, harnessPath, srv.URL, false, tc.args)
+
+			turns := 0
+			for _, call := range rec.ModelCalls() {
+				if call.Path != "/v1/chat/completions" {
+					continue
+				}
+				if tools, _ := call.Body["tools"].([]any); len(tools) == 0 {
+					continue
+				}
+				turns++
+				got := call.Body["reasoning_effort"]
+				t.Logf("a chat request carried reasoning_effort %v", got)
+				if got != tc.want {
+					t.Fatalf("a chat request carried reasoning_effort %v, want %v", got, tc.want)
+				}
+			}
+			if turns == 0 {
+				t.Fatal("the stub recorded no chat request that offers tools")
+			}
+		})
+	}
+}
