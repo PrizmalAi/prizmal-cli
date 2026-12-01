@@ -39,17 +39,17 @@ func opencodeBaselineCases(t *testing.T) []baselineCase {
 	return []baselineCase{
 		{
 			name: "opencode-startup-m-smart-100x30", cols: 100, rows: 30,
-			args: []string{"-m", "smart", "opencode"}, harness: "opencode", env: env,
+			args: []string{"-m", "smart", "opencode", "--standalone"}, harness: "opencode", env: env,
 			steps: []baselineStep{stepOpencodePrompt},
 		},
 		{
 			name: "opencode-model-picker-m-smart-100x30", cols: 100, rows: 30,
-			args: []string{"-m", "smart", "opencode"}, harness: "opencode", env: env,
+			args: []string{"-m", "smart", "opencode", "--standalone"}, harness: "opencode", env: env,
 			steps: []baselineStep{stepOpencodePrompt, stepOpencodeOpenModels, stepOpencodeModels},
 		},
 		{
 			name: "opencode-run-m-smart-100x30", cols: 100, rows: 30,
-			args: []string{"-m", "smart", "opencode"}, argsAfter: []string{"run", "hi"},
+			args: []string{"-m", "smart", "opencode", "--standalone"}, argsAfter: []string{"run", "hi"},
 			harness: "opencode", env: env,
 			steps: []baselineStep{stepPrizmalExit},
 		},

@@ -102,7 +102,7 @@ func Run() int {
 	if len(args) == 1 && args[0] == "--version" {
 		switch binName {
 		case "opencode":
-			fmt.Println(envOr("MOCKBIN_OPENCODE_VERSION", "1.19.3"))
+			fmt.Println(envOr("MOCKBIN_OPENCODE_VERSION", "2.4.3"))
 		case "cline":
 			fmt.Println(envOr("MOCKBIN_CLINE_VERSION", "3.0.73"))
 		default:

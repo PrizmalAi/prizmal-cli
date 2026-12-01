@@ -551,6 +551,25 @@ type UsagePlan struct {
 	// markers are the texts that identify a harness's compaction request, on
 	// top of Claude Code's.
 	markers []string
+	// summary, when set, is the text a compaction request is answered with in
+	// place of SummaryReply. A harness that parses a structured summary, such
+	// as OpenCode 2.x, needs its own template.
+	summary string
+}
+
+// SummaryReply sets the text a compaction request is answered with, in place
+// of SummaryReply. It returns the plan.
+func (p *UsagePlan) SummaryReply(text string) *UsagePlan {
+	p.summary = text
+	return p
+}
+
+// summaryText is the reply a compaction request gets.
+func (p *UsagePlan) summaryText() string {
+	if p.summary != "" {
+		return p.summary
+	}
+	return SummaryReply
 }
 
 // CompactionMarkers adds texts that identify a harness's compaction request:
@@ -1104,6 +1123,14 @@ func defaultModels() []map[string]any {
 	}
 }
 
+// isSummaryReply reports whether reply is the answer a compaction request gets.
+func isSummaryReply(reply string, plan *UsagePlan) bool {
+	if plan != nil {
+		return reply == plan.summaryText()
+	}
+	return reply == SummaryReply
+}
+
 // planned answers a chat-completions or responses request from the usage plan:
 // the reply text, the input tokens to report, and a refusal message when the
 // plan refuses the request. Without a plan the reply is Reply and the count 1.
@@ -1117,7 +1144,7 @@ func planned(plan *UsagePlan, body map[string]any) (reply string, tokens int, re
 	}
 	tokens, _ = usage["input_tokens"].(int)
 	if isSummary, _ := usage["summary"].(bool); isSummary {
-		return SummaryReply, tokens, ""
+		return plan.summaryText(), tokens, ""
 	}
 	return Reply, tokens, ""
 }
@@ -1140,7 +1167,7 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request, loop *toolScr
 	toolName := "stub_tool"
 	toolArgs := "{}"
 	// A compaction request is answered with the summary, so it takes no step.
-	if loop != nil && reply != SummaryReply {
+	if loop != nil && !isSummaryReply(reply, plan) {
 		if step, again := loop.next(); again {
 			toolCall = true
 			toolName = step.Name
@@ -1360,7 +1387,7 @@ func handleMessages(w http.ResponseWriter, r *http.Request, plan *UsagePlan) {
 		}
 		if isSummary, _ := usage["summary"].(bool); isSummary {
 			usage = map[string]any{"input_tokens": 1, "output_tokens": 80}
-			replyText = SummaryReply
+			replyText = plan.summaryText()
 		}
 	}
 

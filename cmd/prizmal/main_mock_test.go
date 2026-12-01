@@ -87,10 +87,12 @@ func allHarnessExpectations() []harnessExpectation {
 			requiredArgs: []string{"--model", "prizmal/" + mockLaunchModel},
 		},
 		{
-			name:         "opencode",
-			binaryNames:  []string{"opencode"},
-			requiredEnv:  []string{"OPENCODE_CONFIG_CONTENT"},
-			requiredArgs: []string{"--model", "prizmal/" + mockLaunchModel},
+			name:        "opencode",
+			binaryNames: []string{"opencode"},
+			requiredEnv: []string{"OPENCODE_CONFIG_CONTENT"},
+			// OpenCode 2.x rejects --model outside a subcommand, so the TUI
+			// launch selects the model through the inline config's model
+			// field. The relay test decodes that field and checks it.
 		},
 		{
 			name:        "pi",

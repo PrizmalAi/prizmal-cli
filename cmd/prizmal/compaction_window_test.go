@@ -57,6 +57,13 @@ type compactionCase struct {
 	// threshold is the first counted token total at which the harness
 	// compacts; one less must not compact it.
 	threshold int
+	// below, when set, is the counted token total the first arm uses instead
+	// of one less than threshold, for a harness that starts work ahead of the
+	// compaction it will use (an early summary, say).
+	below int
+	// summaryReply, when set, replaces the stub's summary reply, for a harness
+	// that parses its own structured summary.
+	summaryReply string
 	// offset says how the threshold follows from the declared window.
 	offset string
 	// markers identify the harness's compaction request in a request body.
@@ -165,12 +172,16 @@ func TestHarnessCompactsAtTheDeclaredWindow(t *testing.T) {
 				c.run(t, c, harnessDir)
 				return
 			}
+			below := c.threshold - 1
+			if c.below > 0 {
+				below = c.below
+			}
 			for _, arm := range []struct {
 				name    string
 				count   int
 				compact bool
 			}{
-				{"below", c.threshold - 1, false},
+				{"below", below, false},
 				{"at", c.threshold, true},
 			} {
 				t.Run(arm.name, func(t *testing.T) {
@@ -178,6 +189,9 @@ func TestHarnessCompactsAtTheDeclaredWindow(t *testing.T) {
 					// The count is the prompt tokens plus the one completion
 					// token the stub adds to each reply.
 					plan := stubserver.NewUsagePlan(c.replies(arm.count - 1)...).CompactionMarkers(c.markers...)
+					if c.summaryReply != "" {
+						plan.SummaryReply(c.summaryReply)
+					}
 					s := c.newSession(t, harnessDir, plan)
 					c.drive(t, s)
 					// A harness that never started would also see no
@@ -258,11 +272,19 @@ var compactionCases = []compactionCase{
 	{
 		harness: "opencode", label: "OpenCode",
 		versionFile: filepath.Join(opencodeBaselineDir, "opencode-version"), versionField: -1,
-		// OpenCode compacts when the counted tokens reach the model's limit.context
-		// less the 32,000-token output budget limit.output declares.
-		threshold: compactionWindow - 32000,
-		offset:    "the window less the 32,000-token output budget",
-		markers:   []string{"Create a new anchored summary"},
+		// OpenCode 2.x compacts when the counted tokens reach the model's input
+		// window less the larger of a 15 percent reserve and 16,000 tokens,
+		// and starts the summary that feeds the compaction up to 60,000 tokens
+		// earlier. The window is the 1,000,000-token limit.context the launch
+		// declares, so the first arm sits below the early-summary point and
+		// the second at the compaction ceiling.
+		threshold: compactionWindow * 85 / 100,
+		below:     compactionWindow*85/100 - 100000,
+		offset:    "the window less the 15 percent reserve OpenCode keeps below its compaction ceiling",
+		markers:   []string{"You MUST use this format for your response"},
+		// OpenCode 2.x reads a summary written against its own template: a
+		// reply with none of the section headings counts as a failure.
+		summaryReply: "## Objective\n- Continue the stub session.\n\n## Requirements\n- (none)\n\n## Decisions\n- (none)\n\n## Work State\n### Completed\n- (none)\n\n### Active\n- (none)\n\n### Blocked\n- (none)\n\n## Next Move\n- (none)\n\n## Relevant Files\n- (none)\n\n## Important Context\n- (none)",
 		// OpenCode asks for a session title beside the first reply, and either
 		// request can be served first, so both slots carry the count.
 		replies: func(prompt int) []int { return []int{prompt, prompt, 1} },
