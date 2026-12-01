@@ -26,6 +26,14 @@ type opencodeWorkflow struct {
 	} `yaml:"jobs"`
 }
 
+// gateExpression is a step's `if:` without GitHub's expression wrapper, so a
+// caller can ask what the gate starts with rather than what it contains.
+func gateExpression(ifLine string) string {
+	gate := strings.TrimSpace(ifLine)
+	gate = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(gate, "${{"), "}}"))
+	return gate
+}
+
 // TestOpencodeLaunchFailureDiagnostic pins the three properties that keep the
 // hang diagnostic safe: it runs only when the job has already failed, it is
 // bounded, and it uploads what it captured. A diagnostic that changes a passing
@@ -68,7 +76,10 @@ func TestOpencodeLaunchFailureDiagnostic(t *testing.T) {
 
 	for _, i := range captures {
 		s := launch.Steps[i]
-		if !strings.Contains(s.If, "failure()") {
+		// A gate has to *start* with failure(): `${{ !failure() }}` contains the
+		// string and does the opposite, skipping the capture on the failed
+		// launch the artifact exists for.
+		if !strings.HasPrefix(gateExpression(s.If), "failure()") {
 			t.Errorf("step %q runs with `if: %q`, want it gated on failure()", s.Name, s.If)
 		}
 		if !s.ContinueOnError {
