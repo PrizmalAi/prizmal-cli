@@ -248,3 +248,18 @@ func pruneOldBackups(dir, name string, keep int) {
 		_ = os.Remove(filepath.Join(dir, backup.name))
 	}
 }
+
+// IsSwitchEndpoint reports whether raw names a Prizmal Switch: a prizmal.ai
+// host, which covers every deployment of the product, or the host this process
+// is configured for. Doctor uses it to decide whether a harness file holds a
+// Switch endpoint at all, which is the same question a retained backup is
+// judged by.
+func IsSwitchEndpoint(raw string) bool { return isSwitchEndpoint(raw) }
+
+// HasBackup reports whether prizmal kept a pre-launch copy of name for the
+// integration. It is the evidence that a file's contents are prizmal's to
+// judge, which is what Cline's shared provider entry needs before doctor
+// compares it with this Switch.
+func HasBackup(integration, name string) bool {
+	return len(listBackups(backupDirFor(integration), name)) > 0
+}

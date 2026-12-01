@@ -1,0 +1,16 @@
+prizmal     0.4.1                           no release answer recorded
+config      ~/.prizmal/config.json          present
+profile     default                         the default profile
+switch      http://127.0.0.1:#####          ok, <n> ms
+credential  config file (~/.prizmal/config.json)
+tenant      3 models
+default     smart                           saved, listed
+claude      no file                         a launch writes none
+codex       ~/.codex/prizmal.config.toml    points at https://api.staging.example/v1/, warning
+cline       ~/.cline/data                   no file
+kilo        no file                         a launch writes none
+opencode    no file                         a launch writes none
+pi          ~/.pi/agent/models.json         no file
+updates     no check recorded
+1 warning, exit status 1
+[prizmal exited 1]

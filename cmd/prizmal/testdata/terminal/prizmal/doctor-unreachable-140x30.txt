@@ -1,0 +1,16 @@
+prizmal     0.4.1                           no release answer recorded
+config      ~/.prizmal/config.json          present
+profile     default                         the default profile
+switch      http://127.0.0.1:#              failed: dial tcp 127.0.0.1:1: connect: connection refused; expected an answer from the Switch
+credential  config file (~/.prizmal/config.json)
+tenant      not checked: the Switch did not answer
+default     no saved pick, a launch asks or takes --model
+claude      no file                         a launch writes none
+codex       ~/.codex/prizmal.config.toml    no file
+cline       ~/.cline/data                   no file
+kilo        no file                         a launch writes none
+opencode    no file                         a launch writes none
+pi          ~/.pi/agent/models.json         no file
+updates     no check recorded
+1 failure, exit status 2
+[prizmal exited 2]

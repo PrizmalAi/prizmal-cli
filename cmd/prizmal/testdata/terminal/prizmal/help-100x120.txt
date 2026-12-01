@@ -89,6 +89,7 @@ Available Commands:
   login       Sign in; re-run it to renew an expired sign-in or replace a revoked key
   auth        Device credential helpers
   profile     List the launcher profiles, or choose the active one
+  doctor      Report whether this machine can launch a harness against the Switch
   help        Help about any command
   completion  Generate the autocompletion script for the specified shell
 
