@@ -221,7 +221,7 @@ func TestDoctorDoesNotRunTheUpdateCheck(t *testing.T) {
 
 	cachePath := filepath.Join(h.dir, ".prizmal", "update-check.json")
 	if _, err := os.Stat(cachePath); !os.IsNotExist(err) {
-		t.Fatalf("the command wrote %s: %v", cachePath, err)
+		t.Fatalf("the command wrote %s", cachePath)
 	}
 	for _, p := range h.paths {
 		if strings.HasPrefix(p, "/v1/cli/releases") {
@@ -271,9 +271,12 @@ func TestDoctorNeverPrintsTheKeyOrAPrefix(t *testing.T) {
 		if strings.Contains(out, key) {
 			t.Fatalf("the output carries the key:\n%s", out)
 		}
-		for _, prefix := range []string{key[:8], key[:12], key[len(key)-8:]} {
-			if strings.Contains(out, prefix) {
-				t.Fatalf("the output carries %q, a piece of the key:\n%s", prefix, out)
+		// Every window of the key, not a chosen prefix: a line that prints
+		// "the first six characters" is the shortcut this pins, and a test that
+		// checked only key[:8] would pass it.
+		for i := 0; i+6 <= len(key); i++ {
+			if strings.Contains(out, key[i:i+6]) {
+				t.Fatalf("the output carries %q, six characters of the key:\n%s", key[i:i+6], out)
 			}
 		}
 	}
@@ -319,12 +322,28 @@ func TestDoctorSendsNoCredentialForAStaleDeviceToken(t *testing.T) {
 	}
 }
 
+// The other half of RequestSendsLaunchCredential: a device login whose cached
+// token is still fresh sends that token, not a switch key the chain holds.
+func TestDoctorSendsAFreshDeviceToken(t *testing.T) {
+	h := newDoctorHarness(t)
+	h.defaultConfig()
+	h.writeDeviceKey("")
+	h.writeTokenCache("", "tok-fresh-0123456789", time.Now().Add(time.Hour), time.Now().Add(120*time.Hour))
+
+	if _, code := h.run(); code != 0 {
+		t.Fatalf("exit = %d, want 0", code)
+	}
+	if auth := h.lastAuth(); auth != "Bearer tok-fresh-0123456789" {
+		t.Fatalf("the request carried %q, want the cached device token", auth)
+	}
+}
+
 // UnsealedReport, pinned by CredentialNamesLaunchSource: a sealed profile's line
 // names its own entry, and the request carries its own key, not the ambient one.
 func TestDoctorReportsASealedProfilesOwnCredential(t *testing.T) {
 	h := newDoctorHarness(t)
 	h.writeConfig(map[string]any{
-		"version": 1,
+		"version":  1,
 		"base_url": "https://api.prizmal.ai",
 		"api_key":  "sk-invented-default-profile",
 		"profiles": map[string]any{

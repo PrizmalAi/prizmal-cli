@@ -6,9 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	neturl "net/url"
 	"os"
 	"path/filepath"
-	neturl "net/url"
 	"slices"
 	"strings"
 	"time"
@@ -106,8 +106,8 @@ func cmdDoctor(cmd *cobra.Command, args []string) error {
 		return cmd.Help()
 	}
 	if err != nil {
-		fmt.Fprintf(cmd.ErrOrStderr(), "error: %v\n", err)
-		fmt.Fprintf(cmd.ErrOrStderr(), "usage: prizmal doctor [--json] [--profile NAME] [--url URL] [--api-key KEY]\n")
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "error: %v\n", err)
+		_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "usage: prizmal doctor [--json] [--profile NAME] [--url URL] [--api-key KEY]\n")
 		os.Exit(3)
 	}
 	if code := runDoctor(cmd.OutOrStdout(), opts); code != 0 {
@@ -140,6 +140,11 @@ func parseDoctorArgs(args []string) (doctorOptions, error) {
 
 // runDoctor builds the report, prints it, and answers the exit status.
 func runDoctor(w io.Writer, opts doctorOptions) int {
+	// The command resolves the profile through the same process-wide state a
+	// launch uses, so it puts that state back before it returns: a caller that
+	// runs more than one command in a process must not inherit this one's
+	// Switch.
+	defer resetDoctorState()
 	report := buildDoctorReport(opts)
 	if opts.json {
 		renderDoctorJSON(w, report)
@@ -918,9 +923,9 @@ func renderDoctorText(w io.Writer, report doctorReport) {
 		default:
 			line = fmt.Sprintf("%-*s  %-*s  %s", nameW, c.Name, subjectW, c.Subject, detail)
 		}
-		fmt.Fprintln(w, strings.TrimRight(line, " "))
+		_, _ = fmt.Fprintln(w, strings.TrimRight(line, " "))
 	}
-	fmt.Fprintf(w, "%s, exit status %d\n", doctorSummary(report), report.Exit)
+	_, _ = fmt.Fprintf(w, "%s, exit status %d\n", doctorSummary(report), report.Exit)
 }
 
 // doctorDetailText is the trailing column: a warning and a failure say so, and
@@ -973,7 +978,7 @@ func doctorCount(n int, noun string) string {
 func renderDoctorJSON(w io.Writer, report doctorReport) {
 	data, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
-		fmt.Fprintf(w, "{\"error\": %q}\n", err.Error())
+		_, _ = fmt.Fprintf(w, "{\"error\": %q}\n", err.Error())
 		return
 	}
 	_, _ = w.Write(append(data, '\n'))

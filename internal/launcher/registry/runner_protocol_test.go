@@ -169,6 +169,10 @@ func TestNoHypotheticalSeams(t *testing.T) {
 		// choice to a harness that speaks several.
 		reflect.TypeOf((*launch.APIModeRunner)(nil)).Elem(),
 		reflect.TypeOf((*launch.APIRunner)(nil)).Elem(),
+		// ConfigFileRunner is part of the protocol: doctor reads it to report
+		// which harness configuration names the endpoint, and a runner that
+		// does not implement it has no such file to drift.
+		reflect.TypeOf((*launch.ConfigFileRunner)(nil)).Elem(),
 	} {
 		for i := range iface.NumMethod() {
 			protocol[iface.Method(i).Name] = true
