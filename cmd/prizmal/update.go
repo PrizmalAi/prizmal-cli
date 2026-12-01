@@ -139,14 +139,17 @@ func updateDeviceToken(base string) string {
 	if err != nil {
 		return ""
 	}
-	token, cached, err := device.HelperToken(device.NewClient(base), key, time.Now(), loadCachedToken, time.Sleep)
+	dir, err := device.Dir()
 	if err != nil {
 		return ""
 	}
-	if cached != nil {
-		// The launch that follows reads this cache instead of refreshing again
-		// inside the Switch's refresh throttle.
-		_ = cached.Save()
+	// The helper writes a refreshed token under its lock, so the launch that
+	// follows reads this cache instead of refreshing again inside the
+	// Switch's refresh throttle.
+	token, _, err := device.HelperToken(device.NewClient(base), key, time.Now(),
+		device.TokenCache{Dir: dir, Load: loadCachedToken})
+	if err != nil {
+		return ""
 	}
 	return token
 }

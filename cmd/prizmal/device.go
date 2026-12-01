@@ -166,8 +166,13 @@ func enterDeviceModeWith(interactive bool, pick menuPicker, read keyReader, brow
 		return err
 	}
 
+	dir, err := device.Dir()
+	if err != nil {
+		return err
+	}
+	cache := device.TokenCache{Dir: dir, Load: loadCachedToken}
 	client := device.NewClient(envconfig.BaseURL())
-	token, ct, err := device.HelperToken(client, key, time.Now(), loadCachedToken, time.Sleep)
+	token, ct, err := device.HelperToken(client, key, time.Now(), cache)
 	if err != nil && interactive && errors.Is(err, device.ErrReauthRequired) {
 		signedIn, serr := signInAfterExpiry(pick, read, browserSignIn)
 		if serr != nil {
@@ -179,7 +184,7 @@ func enterDeviceModeWith(interactive bool, pick menuPicker, read keyReader, brow
 		}
 		// The browser sign-in re-approved the same key, so the refresh that
 		// failed now returns a token.
-		token, ct, err = device.HelperToken(client, key, time.Now(), loadCachedToken, time.Sleep)
+		token, ct, err = device.HelperToken(client, key, time.Now(), cache)
 		if err != nil {
 			return deviceRefreshError(err)
 		}
@@ -196,9 +201,6 @@ func enterDeviceModeWith(interactive bool, pick menuPicker, read keyReader, brow
 	envconfig.SetDeviceToken(token)
 	// The harness refresh interval follows the lifetime this refresh reported.
 	envconfig.SetDeviceTokenLifetime(ct.Lifetime())
-	if ct != nil {
-		_ = ct.Save()
-	}
 	return nil
 }
 
@@ -452,8 +454,12 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 		return err
 	}
 
+	dir, err := device.Dir()
+	if err != nil {
+		return err
+	}
 	client := device.NewClient(envconfig.BaseURL())
-	token, ct, err := device.HelperToken(client, key, time.Now(), loadCachedToken, time.Sleep)
+	token, _, err := device.HelperToken(client, key, time.Now(), device.TokenCache{Dir: dir, Load: loadCachedToken})
 	if err != nil {
 		// A running session cannot restart when the device's sign-in deadline
 		// passes, so the helper falls back the way the launcher does: a
@@ -463,10 +469,10 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 		// back to the device token; Claude Code runs this helper again on its
 		// next refresh.
 		//
-		// Only the sign-in deadline falls back. A revoked or unknown device,
-		// a rate limit and an unreachable switch keep failing closed: a
-		// static, tenant-wide key must not stand in for a device credential
-		// an admin withdrew or a throttle briefly refused.
+		// Only the sign-in deadline falls back to a switch key: a revoked or
+		// unknown device keeps failing closed. A throttle, an outage or an
+		// unreachable switch is not a verdict, and the helper has already
+		// printed the unexpired cached token for those when it held one.
 		if fallback, src := envconfig.APIKey(), envconfig.APIKeySource(); errors.Is(err, device.ErrReauthRequired) && fallback != "" && device.ValidHelperOutput(fallback) {
 			fmt.Fprintf(os.Stderr, "warning: this device's sign-in deadline passed; using the switch key from %s instead. Run prizmal login to sign in again.\n", src)
 			_, _ = fmt.Fprintln(os.Stdout, fallback)
@@ -489,9 +495,6 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 	}
 	if !device.ValidHelperOutput(token) {
 		return fmt.Errorf("the device token is not printable ASCII within Claude Code's limit")
-	}
-	if ct != nil {
-		_ = ct.Save()
 	}
 	// stdout carries the token and nothing else.
 	_, _ = fmt.Fprintln(os.Stdout, token)

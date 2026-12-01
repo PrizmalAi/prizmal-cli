@@ -33,51 +33,123 @@ func CacheMargin(lifetime time.Duration) time.Duration { return lifetime / 2 }
 // is refused, so the CLI validates before printing.
 const MaxHelperOutput = 16384
 
+// TokenCache is the helper's handle on the on-disk token cache: the directory
+// that holds it, and how to read it. HelperToken writes a refreshed token
+// itself, under the lock beside the file, so a helper that waited for the lock
+// reads what the winner wrote instead of spending another refresh.
+//
+// Load may be nil, in which case the file in Dir is read; tests inject a load
+// to keep a cache in memory, and a caller with a forcing rule (the relay's
+// refresh after a 401) passes its own.
+type TokenCache struct {
+	Dir  string
+	Load func() *CachedToken
+}
+
+// load answers the cached token, or nil when there is none.
+func (c TokenCache) load() *CachedToken {
+	if c.Load != nil {
+		return c.Load()
+	}
+	ct, err := loadCachedTokenFrom(c.Dir)
+	if err != nil {
+		return nil
+	}
+	return ct
+}
+
+// save writes a refreshed token into the cache directory.
+func (c TokenCache) save(ct *CachedToken) error { return ct.saveTo(c.Dir) }
+
 // HelperToken returns the credential `prizmal auth token` prints, and the
-// cache to persist.
+// cache it used.
 //
-// A cached token with at least CacheMargin of its lifetime left is reused. Otherwise the
-// helper proves the device key and refreshes. Two failures have a fallback:
-// a 429 means a parallel helper refreshed a moment ago, so it waits and
-// re-reads the cache that helper wrote; a 503 means the service has no verdict,
-// so a cached token that has not expired is printed rather than broken. Every
-// other failure is returned and the caller exits 1 without printing.
+// A cached token with at least CacheMargin of its lifetime left is reused.
+// Otherwise the helper refreshes under a lock beside the token file, so
+// concurrent helpers on one machine collapse into one refresh: the Config API
+// allows one refresh per device per 30 seconds, and N sessions starting
+// together would otherwise have N-1 of them refused.
 //
-// load reads the token cache (nil when there is none), and sleep waits out the
-// throttle. Both are seams so the helper can be tested without a file or a
-// real delay.
-func HelperToken(client *Client, key *Key, now time.Time, load func() *CachedToken, sleep func(time.Duration)) (string, *CachedToken, error) {
-	cached := load()
-	if cached != nil && !cached.Expiry.Before(now.Add(CacheMargin(cached.Lifetime()))) {
+// A refresh failure that is not a verdict about the credential (a 429, a 503,
+// a connection error, a timeout) never fails the helper while a cached token
+// has not expired: that token is still a credential, so it is printed. A
+// verdict (revoked, reauth required, not authorized, not enrolled) is returned
+// even with an unexpired cache.
+func HelperToken(client *Client, key *Key, now time.Time, cache TokenCache) (string, *CachedToken, error) {
+	// The fast path touches neither the network nor the lock: a token with
+	// most of its life left is what the helper is for.
+	cached := cache.load()
+	if reusable(cached, now) {
+		return cached.Token, cached, nil
+	}
+
+	// One refresh at a time per token file. A helper that loses the race
+	// finds the winner's token below and prints it.
+	unlock, err := lockTokenCache(cache.Dir)
+	if err != nil {
+		// The lock is an optimisation for the refresh, not a credential, so
+		// a cache the helper cannot lock still answers with its token.
+		if unexpired(cached, now) {
+			return cached.Token, cached, nil
+		}
+		return "", cached, err
+	}
+	defer unlock()
+
+	// A helper that held the lock before this one may have refreshed while
+	// this one waited, so the cache is read again under the lock.
+	cached = cache.load()
+	if reusable(cached, now) {
 		return cached.Token, cached, nil
 	}
 
 	tok, err := client.Refresh(key, now)
-	switch {
-	case err == nil:
+	if err == nil {
 		ct := tok.Cached()
+		// Write under the lock, before releasing it, so the next helper reads
+		// this token rather than spending another refresh. A failed write
+		// leaves the token this call obtained valid, so it is still printed:
+		// the next helper refreshes on its own, and a refused one falls back
+		// to the cache it already holds.
+		_ = cache.save(ct)
 		return ct.Token, ct, nil
+	}
 
-	case errors.Is(err, ErrRateLimited):
-		// A parallel helper won the 30-second throttle. Wait it out and
-		// re-read the cache; that helper's token is the one to print.
-		if sleep != nil {
-			sleep(time.Second)
-		}
-		if again := load(); again != nil && now.Before(again.Expiry) {
-			return again.Token, again, nil
-		}
-		return "", cached, err
-
-	case errors.Is(err, ErrUnavailable):
-		if cached != nil && now.Before(cached.Expiry) {
-			return cached.Token, cached, nil
-		}
-		return "", cached, err
-
-	default:
+	// A verdict about the credential is the one failure a cache cannot
+	// answer. Printing a token past it would keep a revoked or expired
+	// credential alive.
+	if verdict(err) {
 		return "", cached, err
 	}
+
+	// Every other failure says nothing about the credential. A cached token
+	// that has not expired is still a credential, so the helper prints it
+	// instead of failing the session that asked.
+	if unexpired(cached, now) {
+		return cached.Token, cached, nil
+	}
+	return "", cached, err
+}
+
+// reusable reports whether a cached token has enough of its lifetime left to
+// print without refreshing.
+func reusable(cached *CachedToken, now time.Time) bool {
+	return cached != nil && !cached.Expiry.Before(now.Add(CacheMargin(cached.Lifetime())))
+}
+
+// unexpired reports whether a cached token may still be used as a credential.
+func unexpired(cached *CachedToken, now time.Time) bool {
+	return cached != nil && now.Before(cached.Expiry)
+}
+
+// verdict reports whether err is the Switch's decision about the credential:
+// the device is revoked, its sign-in deadline passed, it is not authorized, or
+// it is no longer enrolled. A fallback to the cache must never cross one.
+func verdict(err error) bool {
+	return errors.Is(err, ErrDeviceRevoked) ||
+		errors.Is(err, ErrReauthRequired) ||
+		errors.Is(err, ErrNotAuthorized) ||
+		errors.Is(err, ErrDeviceUnknown)
 }
 
 // ValidHelperOutput reports whether a credential may be printed for Claude
