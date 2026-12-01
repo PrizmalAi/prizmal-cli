@@ -128,7 +128,7 @@ jobs:
             # head that closes the pipe, from ending the step under set -e.
             log="$HOME/.local/share/opencode/log/opencode.log"
             if [ ! -f "$log" ]; then
-              log=$(timeout 20s find "${RUNNER_TEMP:-/tmp}" /tmp -maxdepth 8 \
+              log=$(timeout 20s find "${RUNNER_TEMP:-/tmp}" "${TMPDIR:-/tmp}" /tmp -maxdepth 8 \
                 -path '*/.local/share/opencode/log/opencode.log' 2>/dev/null | head -n 1) || true
             fi
             if [ -n "$log" ] && [ -f "$log" ]; then timeout 20s tail -n 50 "$log" || true; else echo "no opencode log found under $HOME, $RUNNER_TEMP or /tmp"; fi

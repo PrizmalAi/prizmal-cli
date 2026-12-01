@@ -88,6 +88,11 @@ func TestOpencodeLaunchFailureDiagnostic(t *testing.T) {
 		// prizmal-launch-N/home/.local/share/opencode/log/opencode.log. A
 		// shallower bound finds nothing and the artifact loses the one section
 		// that explains the stall.
+		// macOS puts a temporary directory under $TMPDIR, which is neither
+		// $RUNNER_TEMP nor /tmp there, so the search needs all three roots.
+		if strings.Contains(s.Run, "find ") && !strings.Contains(s.Run, `"${TMPDIR:-/tmp}"`) {
+			t.Errorf("step %q searches without $TMPDIR; a macOS run would find no log", s.Name)
+		}
 		if !strings.Contains(s.Run, "-maxdepth 8") {
 			t.Errorf("step %q searches for opencode's log too shallowly; the sandbox puts it deeper than that", s.Name)
 		}
