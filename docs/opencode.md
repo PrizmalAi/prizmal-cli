@@ -15,7 +15,7 @@ Each model also sets `limit.context` to 1,000,000, the window the Switch rules f
 
 ## Web search
 
-OpenCode 2.x has no `tool/` directory: a plugin registers the tool through `ctx.tool.transform`, and the launch writes `prizmal_search.ts` under `plugin/`. Either shape sends the query to the Switch's `/responses` endpoint with server-side web search, so no request goes to OpenCode's hosted search backends.
+OpenCode 2.x has no `tool/` directory: a plugin registers the tool through `ctx.tool.transform`, and the launch writes `prizmal_search.ts` under `plugin/`. The plugin registers the tool with `options: { codemode: false }`. Without that option, OpenCode 2.x puts the tool behind its Code Mode `execute` tool, and the model's tool list does not show it. Either shape sends the query to the Switch's `/responses` endpoint with server-side web search, so no request goes to OpenCode's hosted search backends.
 
 The launch requires 2.x, so that plugin is the shape every supported launch gets. The 1.x `tool/` module is written only when the installed release cannot be read, the one case the launcher still treats as 1.x; a 1.x install that reports its version is stopped with the upgrade offer below.
 

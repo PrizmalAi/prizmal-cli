@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -63,6 +64,79 @@ func TestHarnessLaunchOpencodeOutlivesOneDeviceToken(t *testing.T) {
 	if n := issuer.RejectedExpired(); n > 0 {
 		t.Fatalf("the stub refused %d expired token(s); opencode sent a token past its life", n)
 	}
+}
+
+// TestHarnessLaunchOpencodeOffersSearchToTheModel pins that the model sees
+// prizmal_search as a tool of its own. OpenCode 2.x files every tool that does
+// not opt out of Code Mode under its single execute tool, where the model finds
+// it only by writing a program. A direct call by name still runs it, so the
+// search turn alone cannot tell the two apart: the tools array of each chat
+// request is what the model is offered.
+func TestHarnessLaunchOpencodeOffersSearchToTheModel(t *testing.T) {
+	skipHarnessLaunchInShortMode(t)
+	harnessPath := harnessLaunchOnPath(t, "opencode")
+
+	rec := &stubserver.Recorder{}
+	var mu sync.Mutex
+	searches := 0
+	srv := stubserver.NewServer(
+		stubserver.WithModels(harnessLaunchModel),
+		stubserver.WithRecorder(rec),
+		stubserver.WithToolSteps(stubserver.ToolStep{Name: "prizmal_search", Args: `{"query":"anything"}`}),
+		stubserver.WithRequestLog(func(r stubserver.Request) {
+			if r.Path == "/v1/responses" {
+				mu.Lock()
+				searches++
+				mu.Unlock()
+			}
+		}),
+	)
+	t.Cleanup(srv.Close)
+
+	prizmalBin, home, project := harnessLaunchSandbox(t, srv.URL, false)
+	harnessArgs := harnessLaunchCases["opencode"].args
+	stdout, stderr, timedOut, runErr := runHarnessCommand(t, prizmalBin, home, project, harnessPath, "opencode", harnessArgs)
+
+	if !strings.Contains(stdout, stubserver.Reply) {
+		t.Fatalf("opencode did not finish the session (run error: %v, timed out: %v)\n--- stdout ---\n%s\n--- stderr ---\n%s",
+			runErr, timedOut, tail(stdout, 50), tail(stderr, 50))
+	}
+	// A title request offers no tools at all, so only a turn that offers some
+	// can be missing the search tool.
+	turns := 0
+	for _, call := range rec.ModelCalls() {
+		names := chatToolNames(call.Body)
+		if call.Path != "/v1/chat/completions" || len(names) == 0 {
+			continue
+		}
+		turns++
+		t.Logf("a chat request offered the model %v", names)
+		if !slices.Contains(names, "prizmal_search") {
+			t.Fatalf("a chat request offered the model %v, without prizmal_search", names)
+		}
+	}
+	if turns == 0 {
+		t.Fatal("the stub recorded no chat request that offers tools")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if searches == 0 {
+		t.Fatal("the search turn never reached /v1/responses")
+	}
+}
+
+// chatToolNames lists the function names a chat completions request offers.
+func chatToolNames(body map[string]any) []string {
+	tools, _ := body["tools"].([]any)
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		entry, _ := tool.(map[string]any)
+		function, _ := entry["function"].(map[string]any)
+		if name, ok := function["name"].(string); ok {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 // TestHarnessLaunchOpencodeSearchOutlivesOneDeviceToken pins that the search

@@ -85,6 +85,10 @@ jobs:
         env:
           PRIZMAL_HARNESS_LAUNCH: require
         run: go test -count=1 -v -run 'TestHarnessLaunchOpencodeSearchOutlivesOneDeviceToken$' ./cmd/prizmal
+      - name: OpenCode offers the search tool to the model
+        env:
+          PRIZMAL_HARNESS_LAUNCH: require
+        run: go test -count=1 -v -run 'TestHarnessLaunchOpencodeOffersSearchToTheModel$' ./cmd/prizmal
       - name: OpenCode sends only routable model names
         env:
           PRIZMAL_HARNESS_LAUNCH: require
