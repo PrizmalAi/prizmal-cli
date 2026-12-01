@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/PrizmalAi/prizmal-cli/internal/envconfig"
 	"github.com/PrizmalAi/prizmal-cli/internal/launcher"
@@ -15,7 +16,7 @@ import (
 	"github.com/PrizmalAi/prizmal-cli/internal/launcher/selfpath"
 )
 
-const openCodeInstallScript = "curl -fsSL https://opencode.ai/install | bash"
+const openCodeInstallScript = "curl -fsSL https://opencode.ai/v2/install | bash"
 
 var openCodeGOOS = runtime.GOOS
 
@@ -96,10 +97,10 @@ func (o *OpenCode) RunsHeadless(args []string) bool {
 var opencodeValueFlags = map[string]bool{
 	"-m": true, "--model": true,
 	"-s": true, "--session": true,
+	"-f": true, "--file": true,
 	"--prompt": true, "--agent": true,
-	"--port": true, "--hostname": true,
-	"--mdns-domain": true, "--log-level": true,
-	"--cors": true, "--replay-limit": true,
+	"--format": true, "--title": true,
+	"--server": true, "--log-level": true,
 }
 
 // OpenCodeInstaller is OpenCode's install story. Its curl installer writes the
@@ -171,12 +172,54 @@ func (o *OpenCode) Run(model string, models []launch.LaunchModel, args []string)
 	cmd.Env = o.childEnv(model, models)
 	// Select the Prizmal model on launch so opencode doesn't fall back to its
 	// own default (e.g. Claude Sonnet). The inline config registers the
-	// provider + model, but opencode picks its own default model unless
-	// --model is passed on the CLI.
+	// provider + model, but opencode 1.x picks its own default model unless
+	// --model is passed on the CLI. 2.x reads the config's model and only
+	// accepts --model on the run subcommand, after it.
 	if model != "" {
-		cmd.Args = append([]string{opencodePath, "--model", "prizmal/" + model}, args...)
+		cmd.Args = opencodeModelArgs(major, opencodePath, "prizmal/"+model, args)
 	}
 	return cmd.Run()
+}
+
+// opencodeModelArgs places the model flag where the running major accepts it.
+// 1.x takes --model before the subcommand and needs it even though the inline
+// config names a model. 2.x rejects the flag there ("Unrecognized flag:
+// --model in command opencode") and reads the config's model instead, so the
+// flag is passed only to the run subcommand, where 2.x declares it.
+func opencodeModelArgs(major openCodeMajor, path, model string, args []string) []string {
+	if major != openCodeMajor2 {
+		return append([]string{path, "--model", model}, args...)
+	}
+	i := opencodeSubcommandIndex(args)
+	if i < 0 || args[i] != "run" {
+		return append([]string{path}, args...)
+	}
+	out := append([]string{path}, args[:i+1]...)
+	out = append(out, "--model", model)
+	return append(out, args[i+1:]...)
+}
+
+// opencodeSubcommandIndex returns the index of the first positional argument,
+// reading flag values the way the CLI does, or -1 when there is none.
+func opencodeSubcommandIndex(args []string) int {
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--":
+			return -1
+		case strings.HasPrefix(arg, "-") && arg != "-":
+			name := arg
+			if eq := strings.IndexByte(arg, '='); eq >= 0 {
+				name = arg[:eq]
+			}
+			if opencodeValueFlags[name] && !strings.Contains(arg, "=") {
+				i++
+			}
+		default:
+			return i
+		}
+	}
+	return -1
 }
 
 // childEnv is the environment opencode runs in: the inherited environment
@@ -218,14 +261,27 @@ func (o *OpenCode) searchDirEnv(model string) []string {
 		noticeDegraded("web search", "cannot resolve the home directory: "+err.Error())
 		return nil
 	}
-	if capabilitiesFor(o.resolvedMajor).searchNeedsUnprovenToolTransform {
-		return o.degradedSearchEnvOnV2(dir)
+	// Each major loads a different shape: 1.x globs tools/ directory files,
+	// and 2.x loads plugins from plugin/. The writer removes the other major's
+	// file, so a launch never leaves an entry behind that its own loader
+	// ignores while the launch looks configured.
+	var entry string
+	var writeErr error
+	if o.resolvedMajor == openCodeMajor2 {
+		entry = filepath.Join(dir, "plugin", openCodeSearchToolID+".ts")
+		writeErr = writeOpenCodeSearchPlugin(dir)
+		_ = os.Remove(filepath.Join(dir, "tool", openCodeSearchToolID+".ts"))
+	} else {
+		entry = filepath.Join(dir, "tool", openCodeSearchToolID+".ts")
+		writeErr = writeOpenCodeSearchTool(dir)
+		_ = os.Remove(filepath.Join(dir, "plugin", openCodeSearchToolID+".ts"))
 	}
-	if err := writeOpenCodeSearchTool(dir); err != nil {
-		// Search is an extra, not a precondition for the session. A launch that
-		// cannot write the tool still runs, just without web search.
-		noticeDegraded("web search", "cannot write "+filepath.Join(dir, "tool"))
-		return nil
+	if writeErr != nil {
+		// Search is an extra, not a precondition for the session. The config
+		// directory stays on the child environment even so: the auth plugin
+		// prepareAuthPlugin wrote lives in the same directory, and in device
+		// mode that plugin is the only credential the launch has.
+		noticeDegraded("web search", "cannot write "+entry)
 	}
 	env := []string{
 		// childEnv drops any inherited copy of this variable, so the
@@ -253,27 +309,6 @@ func noticeDegraded(feature, reason string) {
 	_, _ = fmt.Fprintf(noticeOut, "prizmal: %s is off on this launch: %s\n", feature, reason)
 }
 
-// openCodeV2SearchUnsupportedReason explains why 2.x search is off until a
-// later PR in this stack proves it against a live OpenCode 2.x run: 2.x has
-// no tools/ directory loader, and registering prizmal_search through
-// ctx.tool.transform needs an Effect-schema input helper the ticket's
-// source audit left unverified.
-const openCodeV2SearchUnsupportedReason = "its ctx.tool.transform input schema is not yet proven against a live OpenCode 2.x run"
-
-// degradedSearchEnvOnV2 removes any search tool file a previous 1.x launch
-// left under dir (2.x has no loader for it, so a stale file would never run,
-// but removing it keeps dir's contents honest), prints the one-line notice
-// the design calls for, and returns only OPENCODE_CONFIG_DIR: the auth
-// plugin prepareAuthPlugin already wrote under the same directory still
-// needs it set.
-func (o *OpenCode) degradedSearchEnvOnV2(dir string) []string {
-	// Best-effort: 2.x never loads this file either way, so a removal
-	// failure here is not worth its own notice.
-	_ = os.Remove(filepath.Join(dir, "tool", openCodeSearchToolID+".ts"))
-	_, _ = fmt.Fprintf(noticeOut, "prizmal: web search is off on OpenCode 2.x: %s\n", openCodeV2SearchUnsupportedReason)
-	return []string{"OPENCODE_CONFIG_DIR=" + dir}
-}
-
 // OpenCodeInstallerDependencies lists what OpenCode's installer needs to run.
 // Windows installs the npm package and so needs Node.js; the other platforms
 // pipe the install script through bash and need curl to fetch it.
@@ -287,7 +322,7 @@ func OpenCodeInstallerDependencies(goos string) []launch.Dependency {
 func OpenCodeInstallerCommand(goos string) (string, []string, error) {
 	switch goos {
 	case "windows":
-		return "npm", []string{"install", "-g", "opencode-ai@latest"}, nil
+		return "npm", []string{"install", "-g", "@opencode/cli@latest"}, nil
 	case "darwin", "linux":
 		return "bash", []string{"-c", "set -o pipefail; " + openCodeInstallScript}, nil
 	default:

@@ -21,9 +21,8 @@ func TestCapabilitiesForTable(t *testing.T) {
 			name:  "2.x",
 			major: openCodeMajor2,
 			want: majorCapabilities{
-				effectAuthPlugin:                 true,
-				dropsReasoningFields:             true,
-				searchNeedsUnprovenToolTransform: true,
+				effectAuthPlugin:     true,
+				dropsReasoningFields: true,
 			},
 		},
 		{
@@ -43,13 +42,5 @@ func TestCapabilitiesForTable(t *testing.T) {
 				t.Errorf("capabilitiesFor(%v) = %+v, want %+v", tc.major, got, tc.want)
 			}
 		})
-	}
-}
-
-// 1.x's search tool is file-based and unconditional: this flag must stay
-// false for 1.x, or searchDirEnv would wrongly degrade a working 1.x launch.
-func TestV1NeverSetsSearchNeedsUnprovenToolTransform(t *testing.T) {
-	if capabilitiesFor(openCodeMajor1).searchNeedsUnprovenToolTransform {
-		t.Error("1.x capability row sets searchNeedsUnprovenToolTransform; its tools/ directory tool does not depend on it")
 	}
 }

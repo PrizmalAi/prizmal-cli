@@ -225,6 +225,7 @@ func assertHarnessRelayWiring(
 		}
 	case "opencode":
 		var config struct {
+			Model    string `json:"model"`
 			Provider map[string]struct {
 				Options struct {
 					BaseURL string `json:"baseURL"`
@@ -234,6 +235,11 @@ func assertHarnessRelayWiring(
 		}
 		if err := json.Unmarshal([]byte(envDumpValue(envDump, "OPENCODE_CONFIG_CONTENT")), &config); err != nil {
 			t.Fatalf("parse OpenCode inline config: %v", err)
+		}
+		// OpenCode 2.x rejects --model on the top-level command, so the TUI
+		// launch selects the model through the config instead.
+		if want := "prizmal/" + mockLaunchModel; config.Model != want {
+			t.Errorf("OpenCode config model = %q, want %q", config.Model, want)
 		}
 		options := config.Provider["prizmal"].Options
 		if got := options.BaseURL; got != strings.TrimSuffix(wantOpenAIBase, "/") {

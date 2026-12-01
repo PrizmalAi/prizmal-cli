@@ -15,14 +15,6 @@ type majorCapabilities struct {
 	// config migration logs a warning and keeps going). buildModelEntries
 	// does not send those fields to a major with this set.
 	dropsReasoningFields bool
-
-	// searchNeedsUnprovenToolTransform is set for a major whose search route
-	// is ctx.tool.transform and whose input-schema helper the ticket's
-	// live-run audit left unverified. 1.x's tools/ directory tool is unconditional and
-	// never sets this; a major that does set it degrades search instead of
-	// registering a tool this launcher has not proven against a live run, so
-	// 2.x never ships a broken one.
-	searchNeedsUnprovenToolTransform bool
 }
 
 // capabilitiesByMajor is the one capability table, keyed by major. A major
@@ -32,9 +24,8 @@ type majorCapabilities struct {
 var capabilitiesByMajor = map[openCodeMajor]majorCapabilities{
 	openCodeMajor1: {},
 	openCodeMajor2: {
-		effectAuthPlugin:                 true,
-		dropsReasoningFields:             true,
-		searchNeedsUnprovenToolTransform: true,
+		effectAuthPlugin:     true,
+		dropsReasoningFields: true,
 	},
 }
 

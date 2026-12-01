@@ -49,8 +49,12 @@ func TestOpenCodeUnwritableSearchDirKeepsInvariantEnv(t *testing.T) {
 	if content, ok := envLookup(env, "OPENCODE_CONFIG_CONTENT"); !ok || content == "" {
 		t.Fatal("a launch that cannot write the search directory dropped OPENCODE_CONFIG_CONTENT")
 	}
-	if _, ok := envLookup(env, "OPENCODE_CONFIG_DIR"); ok {
-		t.Error("OPENCODE_CONFIG_DIR is set although the search tool was not written")
+	// The auth plugin lives in the same directory, so the directory stays on
+	// the environment even when the search entry could not be written. In
+	// device mode that plugin is the only credential the launch has.
+	dir, ok := envLookup(env, "OPENCODE_CONFIG_DIR")
+	if !ok || dir == "" {
+		t.Error("a launch that cannot write its search entry dropped OPENCODE_CONFIG_DIR, disabling the auth plugin too")
 	}
 }
 
