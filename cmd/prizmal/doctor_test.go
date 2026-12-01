@@ -553,11 +553,14 @@ func TestDoctorOnAnUnreachableSwitchExitsTwo(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("exit = %d, want 2:\n%s", code, text)
 	}
-	if !strings.Contains(doctorTextLine(t, text, "switch"), "http://127.0.0.1:1") {
+	switchLine := doctorTextLine(t, text, "switch")
+	if !strings.Contains(switchLine, "http://127.0.0.1:1") {
 		t.Fatalf("the switch line does not name the URL:\n%s", text)
 	}
-	if !strings.Contains(text, "connection refused") {
-		t.Fatalf("the switch line does not say what it saw:\n%s", text)
+	// The OS spells the dial failure its own way, so the assertion is that the
+	// line says it failed and what it expected, not how the kernel worded it.
+	if !strings.Contains(switchLine, "failed:") || !strings.Contains(switchLine, "expected") {
+		t.Fatalf("the switch line does not say what it saw and expected:\n%s", text)
 	}
 }
 
@@ -604,8 +607,10 @@ func TestDoctorOnAnUnknownProfileExitsThree(t *testing.T) {
 	}
 }
 
-// The two renderings print the same record: the names, statuses and detail of
-// the text lines are the object's.
+// The two renderings print the same records: every line the object carries has
+// a text line, with the same status and the same subject. The detail is not
+// compared: each run makes its own request, so a round trip differs between
+// them.
 func TestDoctorJSONMatchesTheTextRendering(t *testing.T) {
 	h := newDoctorHarness(t)
 	h.defaultConfig()
@@ -630,8 +635,22 @@ func TestDoctorJSONMatchesTheTextRendering(t *testing.T) {
 		if line == "" {
 			t.Fatalf("the text rendering has no %s line:\n%s", c.Name, text)
 		}
-		if want := doctorDetailText(c); want != "" && !strings.HasSuffix(line, want) {
-			t.Fatalf("text line %q does not end with the record's detail %q", line, want)
+		if c.Subject != "" && !strings.Contains(line, c.Subject) {
+			t.Fatalf("text line %q does not name the record's subject %q", line, c.Subject)
+		}
+		switch c.Status {
+		case doctorWarn:
+			if !strings.Contains(line, ", warning") {
+				t.Fatalf("text line %q does not read as a warning", line)
+			}
+		case doctorFail:
+			if !strings.Contains(line, "failed:") {
+				t.Fatalf("text line %q does not read as a failure", line)
+			}
+		case doctorOK, doctorNA:
+			if strings.Contains(line, ", warning") || strings.Contains(line, "failed:") {
+				t.Fatalf("text line %q reads as a warning or failure, record says %q", line, c.Status)
+			}
 		}
 	}
 }

@@ -57,6 +57,9 @@ var (
 	// The doctor's round trip is the Switch's own answer time, which moves with
 	// the machine. It ends the line, so its length changes nothing else.
 	baselineDoctorLatency = regexp.MustCompile(`(ok, )\d+ ms`)
+	// A refused connection names the address the resolver picked, which is
+	// 127.0.0.1 on one machine and ::1 on another.
+	baselineDoctorDialAddr = regexp.MustCompile(`dial tcp \S+`)
 
 	// baselineBrowserFailure matches the parenthetical reason the login prints
 	// when it cannot open a browser. In a baseline run the reason is always the
@@ -78,6 +81,7 @@ func withStableDeviceValues(screen string) string {
 	})
 	screen = baselineSwitchURL.ReplaceAllString(screen, "<switch-url>")
 	screen = baselineDoctorLatency.ReplaceAllString(screen, "${1}<n> ms")
+	screen = baselineDoctorDialAddr.ReplaceAllString(screen, "dial tcp <addr>:")
 	screen = baselineFingerprint.ReplaceAllString(screen, "Device fingerprint: <fp>")
 	screen = baselineBrowserFailure.ReplaceAllString(screen, "Could not open a browser automatically.")
 
