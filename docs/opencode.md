@@ -11,11 +11,13 @@
 
 The inline config declares the `prizmal` provider (`@ai-sdk/openai-compatible`), its endpoint, an `apiKey`, the model list, and `"model": "prizmal/<your-model>"`. The provider's `options.headers` carries the CLI's version as `x-prizmal-client-version` on every request, so the Switch can tell which CLI build a request came from. Without the CLI, nothing sends the header, and the Switch counts that as an unknown version. It also turns off OpenCode's built-in websearch tool, which posts to OpenCode's own hosted backends rather than the Switch.
 
-Each model also sets `limit.context` to 1,000,000, the window the Switch rules for every model, and `limit.output` to 32,000. Without `limit.context`, OpenCode assumes no window and doesn't compact a session until the provider refuses it. With it, OpenCode compacts at 968,000 tokens, the window less the output budget.
+Each model also sets `limit.context` to 1,000,000, the window the Switch rules for every model, and `limit.output` to 32,000. Without `limit.context`, OpenCode assumes no window and doesn't compact a session until the provider refuses it. With it, OpenCode 2.x compacts at 850,000 tokens, the window less the 15 percent reserve it keeps, and starts the summary behind that compaction up to 60,000 tokens earlier.
 
 ## Web search
 
-OpenCode 2.x has no `tool/` directory: a plugin registers the tool through `ctx.tool.transform`, and the launch writes `prizmal_search.ts` under `plugin/`. OpenCode 1.x globs `tool/` and loads the same tool as a module there. Either shape sends the query to the Switch's `/responses` endpoint with server-side web search, so no request goes to OpenCode's hosted search backends, and either is removed when the next launch writes the other.
+OpenCode 2.x has no `tool/` directory: a plugin registers the tool through `ctx.tool.transform`, and the launch writes `prizmal_search.ts` under `plugin/`. Either shape sends the query to the Switch's `/responses` endpoint with server-side web search, so no request goes to OpenCode's hosted search backends.
+
+The launch requires 2.x, so that plugin is the shape every supported launch gets. The 1.x `tool/` module is written only when the installed release cannot be read, the one case the launcher still treats as 1.x; a 1.x install that reports its version is stopped with the upgrade offer below.
 
 Prizmal writes no OpenCode state. The model picker's Recent list, the prompt history and the interface toggles are OpenCode's own, in its usual state directory, and every project shares them. Your sessions, sign-ins and settings stay there too.
 

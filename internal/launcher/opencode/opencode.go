@@ -277,10 +277,11 @@ func (o *OpenCode) searchDirEnv(model string) []string {
 		_ = os.Remove(filepath.Join(dir, "plugin", openCodeSearchToolID+".ts"))
 	}
 	if writeErr != nil {
-		// Search is an extra, not a precondition for the session. A launch that
-		// cannot write its search entry still runs, just without web search.
+		// Search is an extra, not a precondition for the session. The config
+		// directory stays on the child environment even so: the auth plugin
+		// prepareAuthPlugin wrote lives in the same directory, and in device
+		// mode that plugin is the only credential the launch has.
 		noticeDegraded("web search", "cannot write "+entry)
-		return nil
 	}
 	env := []string{
 		// childEnv drops any inherited copy of this variable, so the

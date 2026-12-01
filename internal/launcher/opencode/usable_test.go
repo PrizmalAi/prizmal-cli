@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"golang.org/x/mod/semver"
+
 	"github.com/PrizmalAi/prizmal-cli/internal/internaltest"
 )
 
@@ -26,8 +28,12 @@ func TestOpenCodeVersionFloorMatchesThePinnedBaselineRelease(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pinned := strings.TrimSpace(string(data)); pinned != openCodeMinVersion {
+	pinned := strings.TrimSpace(string(data))
+	if pinned != openCodeMinVersion {
 		t.Fatalf("openCodeMinVersion = %q, but the baselines pin OpenCode %q", openCodeMinVersion, pinned)
+	}
+	if semver.Compare("v"+pinned, "v2.0.0") < 0 {
+		t.Fatalf("the baselines pin OpenCode %s; the launcher requires 2.x, so the pin must be 2.x or newer", pinned)
 	}
 }
 

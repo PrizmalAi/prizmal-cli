@@ -204,7 +204,7 @@ func TestHarnessCompactsAtTheDeclaredWindow(t *testing.T) {
 					case arm.compact && got == 0:
 						t.Fatalf("%s did not compact at %d counted tokens (%s); %d requests", c.harness, arm.count, c.offset, plan.Requests())
 					case !arm.compact && got > 0:
-						t.Fatalf("%s compacted at %d counted tokens, one under the threshold %d (%s)", c.harness, arm.count, c.threshold, c.offset)
+						t.Fatalf("%s compacted at %d counted tokens, under the threshold %d (%s)", c.harness, arm.count, c.threshold, c.offset)
 					}
 				})
 			}

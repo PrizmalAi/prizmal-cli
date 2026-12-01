@@ -1,30 +1,9 @@
 package opencode
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
-
-	"golang.org/x/mod/semver"
 )
-
-// The baselines pin is the version the floor and every live launch test run
-// against. A 1.x pin would return the launcher to the line upstream stopped
-// releasing, so the pin must stay on 2.x or newer.
-func TestOpenCodePinnedBaselineReleaseIsTwoX(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", "..", "cmd", "prizmal", "testdata", "terminal", "opencode", "opencode-version"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	pinned := strings.TrimSpace(string(data))
-	if !semver.IsValid("v" + pinned) {
-		t.Fatalf("pin %q is not a semver version", pinned)
-	}
-	if semver.Compare("v"+pinned, "v2.0.0") < 0 {
-		t.Fatalf("the baselines pin OpenCode %s; the launcher requires 2.x, so the pin must be 2.x or newer", pinned)
-	}
-}
 
 // The installer must serve the 2.x line: OpenCode's 1.x installer refuses 2.x
 // releases, and 2.x's npm package is @opencode/cli.
