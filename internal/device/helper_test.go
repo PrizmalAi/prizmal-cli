@@ -1,9 +1,13 @@
 package device
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -428,5 +432,71 @@ func TestHelperRefreshesWithNoCacheOrAnExpiredOne(t *testing.T) {
 		if got != "pz-d-dt-fresh" {
 			t.Fatalf("cached %+v: token = %q, want the refreshed one", cached, got)
 		}
+	}
+}
+
+// TestHelperDoesNotFallBackToATokenThatExpiresDuringTheRefresh pins the
+// fallback's clock: a token with seconds left when the refresh starts has
+// expired by the time the refresh times out, so printing it hands the harness a
+// credential the Switch will refuse.
+func TestHelperDoesNotFallBackToATokenThatExpiresDuringTheRefresh(t *testing.T) {
+	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
+	// Under the guard the fallback needs, and under the reuse margin, so the
+	// helper tries to refresh.
+	cached := &CachedToken{Token: "pz-d-dt-about-to-die", Expiry: now.Add(10 * time.Second)}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Longer than the client's timeout, so the refresh fails on time.
+		time.Sleep(300 * time.Millisecond)
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+
+	key, _ := GenerateKey()
+	client := &Client{BaseURL: srv.URL, HTTP: &http.Client{Timeout: 100 * time.Millisecond}}
+	got, _, err := HelperToken(client, key, now,
+		TokenCache{Dir: t.TempDir(), Load: func() *CachedToken { return cached }})
+	if err == nil {
+		t.Fatalf("HelperToken printed %q, a token that expired during the refresh", got)
+	}
+	if got != "" {
+		t.Fatalf("token = %q, want nothing printed", got)
+	}
+}
+
+// TestHelperRefreshesWhenTheCacheCannotBeLocked pins the lock's status as an
+// optimisation: a directory that refuses the lock file but holds a writable
+// token cache still gets a freshly minted token.
+func TestHelperRefreshesWhenTheCacheCannotBeLocked(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the permission bits this test relies on are POSIX")
+	}
+	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"device_token":"pz-d-dt-minted","expires_in":600}`))
+	}))
+	defer srv.Close()
+
+	dir := t.TempDir()
+	// A cache the helper can read, and no way to create the lock beside it.
+	old, err := json.Marshal(CachedToken{Token: "pz-d-dt-old", Expiry: now.Add(-time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, TokenFileName), old, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(dir, 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	key, _ := GenerateKey()
+	got, _, err := HelperToken(NewClient(srv.URL), key, now, TokenCache{Dir: dir})
+	if err != nil {
+		t.Fatalf("HelperToken: %v", err)
+	}
+	if got != "pz-d-dt-minted" {
+		t.Fatalf("token = %q, want the token the device key minted", got)
 	}
 }

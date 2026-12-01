@@ -85,14 +85,13 @@ func HelperToken(client *Client, key *Key, now time.Time, cache TokenCache) (str
 
 	// One refresh at a time per token file. A helper that loses the race
 	// finds the winner's token below and prints it.
-	unlock, err := lockTokenCache(cache.Dir)
-	if err != nil {
-		// The lock is an optimisation for the refresh, not a credential, so
-		// a cache the helper cannot lock still answers with its token.
-		if unexpired(cached, now) {
-			return cached.Token, cached, nil
-		}
-		return "", cached, err
+	unlock, lockErr := lockTokenCache(cache.Dir)
+	if lockErr != nil {
+		// The lock only collapses concurrent refreshes into one; minting a
+		// token needs no lock. A cache directory that cannot hold the lock
+		// file still lets the device key answer, so the refresh proceeds
+		// without it rather than refusing a credential the caller can use.
+		unlock = func() {}
 	}
 	defer unlock()
 
@@ -123,9 +122,11 @@ func HelperToken(client *Client, key *Key, now time.Time, cache TokenCache) (str
 	}
 
 	// Every other failure says nothing about the credential. A cached token
-	// that has not expired is still a credential, so the helper prints it
-	// instead of failing the session that asked.
-	if unexpired(cached, now) {
+	// that will still be valid after a refresh attempt is a credential, so the
+	// helper prints it instead of failing the session that asked. The attempt
+	// itself took time, so the token must outlive it: a token with seconds
+	// left at entry died while the Switch was timing out.
+	if unexpiredFor(cached, now, refreshTimeout) {
 		return cached.Token, cached, nil
 	}
 	return "", cached, err
@@ -137,9 +138,11 @@ func reusable(cached *CachedToken, now time.Time) bool {
 	return cached != nil && !cached.Expiry.Before(now.Add(CacheMargin(cached.Lifetime())))
 }
 
-// unexpired reports whether a cached token may still be used as a credential.
-func unexpired(cached *CachedToken, now time.Time) bool {
-	return cached != nil && now.Before(cached.Expiry)
+// unexpiredFor reports whether a cached token will still be valid after guard
+// has passed. A refresh attempt is bounded by the client's timeout, and a token
+// that expires while that attempt runs is no credential to print afterwards.
+func unexpiredFor(cached *CachedToken, now time.Time, guard time.Duration) bool {
+	return cached != nil && cached.Expiry.After(now.Add(guard))
 }
 
 // verdict reports whether err is the Switch's decision about the credential:
