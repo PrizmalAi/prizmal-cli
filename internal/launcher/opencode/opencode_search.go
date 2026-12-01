@@ -285,7 +285,10 @@ const search = {
     }
 
     const output = collectText(await response.json())
-    return { output: output || "No results for that query.", metadata: { model } }
+    // 2.x rejects a result that carries an output field unless the tool also
+    // declares an output schema, so the text travels as content, which needs
+    // none. A real session hit that rejection before this shape.
+    return { content: output || "No results for that query.", metadata: { model } }
   },
 }
 
