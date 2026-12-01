@@ -205,18 +205,22 @@ func switchCatalogURL(base string) string {
 // switch key as a bearer token. It is the uncached reader: every other read of
 // the catalog in this file goes through cachedCatalog, which calls this once.
 func fetchSwitchCatalog(ctx context.Context) ([]LaunchModel, error) {
-	return fetchSwitchCatalogWith(ctx, envconfig.APIKey())
+	return fetchSwitchCatalogWith(ctx, "", envconfig.APIKey())
 }
 
 // fetchSwitchCatalogWith is fetchSwitchCatalog with the caller's credential,
 // which is what a reader that resolved its own bearer needs: doctor holds the
 // credential it decided a launch would send, and envconfig is not always it.
-func fetchSwitchCatalogWith(ctx context.Context, bearer string) ([]LaunchModel, error) {
+func fetchSwitchCatalogWith(ctx context.Context, base, bearer string) ([]LaunchModel, error) {
 	ctx, cancel := context.WithTimeout(ctx, switchCatalogTimeout)
 	defer cancel()
 
+	host := envconfig.ConnectableHost()
+	if strings.TrimSpace(base) != "" {
+		host = envconfig.ConnectableBase(base)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		switchCatalogURL(envconfig.ConnectableHost().String()), nil)
+		switchCatalogURL(host.String()), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -596,8 +600,8 @@ func ListSwitchModels(ctx context.Context) ([]string, error) {
 // request of its own rather than the per-process cache. It is doctor's reader:
 // the credential it sends is the one it resolved for the profile, which is not
 // always the one envconfig holds, and the command makes exactly one request.
-func ListSwitchModelsWith(ctx context.Context, bearer string) ([]string, error) {
-	catalog, err := fetchSwitchCatalogWith(ctx, bearer)
+func ListSwitchModelsWith(ctx context.Context, base, bearer string) ([]string, error) {
+	catalog, err := fetchSwitchCatalogWith(ctx, base, bearer)
 	if err != nil {
 		return nil, err
 	}

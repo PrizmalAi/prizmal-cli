@@ -36,8 +36,9 @@ func (c *Cline) ConfigFile() (launch.ConfigFile, error) {
 	}
 	if provider, ok := activeClineProvider(providers); ok {
 		if base, _ := clineProviderSettings(provider)["baseUrl"].(string); strings.TrimSpace(base) != "" {
+			cf.Present = true
 			cf.Endpoint = strings.TrimSpace(base)
-			cf.Owned = ownedClineEndpoint(cf.Endpoint, providersPath)
+			cf.Owned = ownedClineEntry(provider, cf.Endpoint, providersPath)
 			return cf, nil
 		}
 	}
@@ -50,6 +51,7 @@ func (c *Cline) ConfigFile() (launch.ConfigFile, error) {
 	statePath := clineLegacyGlobalStatePath(dataDir)
 	for _, key := range clineHostKeys() {
 		if base, _ := state[key].(string); strings.TrimSpace(base) != "" {
+			cf.Present = true
 			cf.Endpoint = strings.TrimSpace(base)
 			// The backup to look for is the copy of the file this endpoint
 			// came from: a legacy tree has no providers.json at all.
@@ -68,6 +70,27 @@ func clineHostKeys() []string {
 		keys = append(keys, mode+"OpenAiCompatibleBaseUrl")
 	}
 	return keys
+}
+
+// ownedClineEntry is ownedClineEndpoint for the provider entry, which also
+// carries the shape prizmal writes. A file prizmal created itself has no
+// pre-launch copy to find, so the shape is what shows the entry is ours even
+// after the Switch it named has moved.
+func ownedClineEntry(provider map[string]any, endpoint, providersPath string) bool {
+	if ownedClineEndpoint(endpoint, providersPath) {
+		return true
+	}
+	if source, _ := provider["tokenSource"].(string); source != "manual" {
+		return false
+	}
+	settings := clineProviderSettings(provider)
+	for _, key := range []string{"provider", "model", "baseUrl"} {
+		if _, ok := settings[key]; !ok {
+			return false
+		}
+	}
+	window, _ := settings["contextWindow"].(float64)
+	return int(window) == clineContextWindow
 }
 
 // ownedClineEndpoint decides whether the endpoint is one prizmal wrote: on a

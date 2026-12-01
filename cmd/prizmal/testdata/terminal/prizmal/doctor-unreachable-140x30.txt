@@ -1,7 +1,7 @@
 prizmal     0.4.1                           no release answer recorded
 config      ~/.prizmal/config.json          present
 profile     default                         the default profile
-switch      http://127.0.0.1:#              failed: dial tcp <addr>: connect: connection refused; expected an answer from the Switch
+switch      http://127.0.0.1:#####          failed: dial tcp <addr>: connect: connection refused; expected an answer from the Switch
 credential  config file (~/.prizmal/config.json)
 tenant      not checked: the Switch did not answer
 default     no saved pick, a launch asks or takes --model

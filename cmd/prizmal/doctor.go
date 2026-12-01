@@ -203,7 +203,7 @@ func buildDoctorReport(opts doctorOptions) doctorReport {
 	outcome := doctorRequestResult{}
 	if resolved && switchErr == nil {
 		envconfig.SetBaseURL(opts.url)
-		outcome = doctorRequest(credential.bearer)
+		outcome = doctorRequest(endpoint, credential.bearer)
 	}
 	checks["switch"] = doctorSwitchLine(endpoint, outcome, switchErr, resolved)
 	checks["tenant"] = doctorTenantLine(outcome, credential, resolved)
@@ -655,9 +655,9 @@ type doctorRequestResult struct {
 
 // doctorRequest sends the one request: the tenant's model list, with the
 // credential doctor resolved.
-func doctorRequest(bearer string) doctorRequestResult {
+func doctorRequest(base, bearer string) doctorRequestResult {
 	start := time.Now()
-	names, err := launcher.ListSwitchModelsWith(context.Background(), bearer)
+	names, err := launcher.ListSwitchModelsWith(context.Background(), base, bearer)
 	return doctorRequestResult{
 		sent:    true,
 		names:   names,

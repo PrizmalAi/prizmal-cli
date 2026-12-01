@@ -3,10 +3,10 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
-	"strings"
 	"testing"
 )
 
@@ -53,7 +53,7 @@ var (
 	// rather than a shorter token: a shorter one would move the line's detail
 	// out of the column the rest of the report uses, and digits would match the
 	// generic URL pattern below and be replaced anyway.
-	baselineDoctorSwitchURL = regexp.MustCompile(`(?m)^(switch\s+http://127\.0\.0\.1:)\d+`)
+	baselineDoctorSwitchURL = regexp.MustCompile(`(?m)^switch\s+http://127\.0\.0\.1:\d+\s*`)
 	// The doctor's round trip is the Switch's own answer time, which moves with
 	// the machine. It ends the line, so its length changes nothing else.
 	baselineDoctorLatency = regexp.MustCompile(`(ok, )\d+ ms`)
@@ -75,10 +75,11 @@ func withStableDeviceValues(screen string) string {
 	screen = baselineConsentURLPattern.ReplaceAllString(screen, "${1}<consent-url>${2}")
 	screen = baselineConfigPathPattern.ReplaceAllString(screen, "${1}<config-path>${2}")
 	screen = baselineBackupPath.ReplaceAllString(screen, "${1}<backup-path>${2}")
-	screen = baselineDoctorSwitchURL.ReplaceAllStringFunc(screen, func(match string) string {
-		colon := strings.LastIndexByte(match, ':')
-		return match[:colon+1] + strings.Repeat("#", len(match)-colon-1)
-	})
+	// The whole prefix is rebuilt at a fixed width: replacing only the port's
+	// digits would leave the line's own padding to depend on how many digits the
+	// stub's ephemeral port happened to have that run.
+	screen = baselineDoctorSwitchURL.ReplaceAllString(screen,
+		fmt.Sprintf("%-10s  %-30s  ", "switch", "http://127.0.0.1:#####"))
 	screen = baselineSwitchURL.ReplaceAllString(screen, "<switch-url>")
 	screen = baselineDoctorLatency.ReplaceAllString(screen, "${1}<n> ms")
 	screen = baselineDoctorDialAddr.ReplaceAllString(screen, "dial tcp <addr>:")

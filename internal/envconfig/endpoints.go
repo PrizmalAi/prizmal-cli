@@ -1,6 +1,7 @@
 package envconfig
 
 import (
+	"net/url"
 	"strings"
 )
 
@@ -91,6 +92,18 @@ func UpstreamUnversionedBaseURL() string {
 // relay mode.
 func UpstreamOpenAIBaseURL(trailingSlash bool) string {
 	return openAIBaseURL(UpstreamUnversionedBaseURL(), trailingSlash)
+}
+
+// ConnectableBase rewrites a Switch base URL so loopback addresses use the name
+// a TLS-terminating Switch fronts, which is what a caller that holds the URL
+// string needs: ConnectableHost answers the same question for this process's
+// resolved URL.
+func ConnectableBase(raw string) *url.URL {
+	u, err := parseBase(raw)
+	if err != nil {
+		return &url.URL{Opaque: strings.TrimSpace(raw)}
+	}
+	return loopbackToLocalhost(u)
 }
 
 // CatalogURL is the endpoint prizmal itself asks the Switch for the tenant's
