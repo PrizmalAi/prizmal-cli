@@ -120,7 +120,11 @@ func TestOpencodeLaunchFailureDiagnostic(t *testing.T) {
 		// find that fails, or a head that closes its pipe, would end the step
 		// before the disk section is written. The assignment spans two lines,
 		// so the guard sits at the end of the pipeline, not on the first line.
-		if strings.Contains(s.Run, "log=$(timeout 20s find") && !strings.Contains(s.Run, "head -n 1) || true") {
+		// The check keys on the assignment, not on the command that bounds it,
+		// so moving the find onto another wrapper cannot switch it off.
+		if !strings.Contains(s.Run, "log=$(") {
+			t.Errorf("step %q never looks for opencode's log", s.Name)
+		} else if !strings.Contains(s.Run, "head -n 1) || true") {
 			t.Errorf("step %q assigns the log without `|| true`; set -e would end the capture", s.Name)
 		}
 	}

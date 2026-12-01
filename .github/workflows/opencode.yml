@@ -139,7 +139,7 @@ jobs:
               log=$(tmo find "${RUNNER_TEMP:-/tmp}" "${TMPDIR:-/tmp}" /tmp -maxdepth 8 \
                 -path '*/.local/share/opencode/log/opencode.log' 2>/dev/null | head -n 1) || true
             fi
-            if [ -n "$log" ] && [ -f "$log" ]; then tmo tail -n 50 "$log" || true; else echo "no opencode log found under $HOME, $RUNNER_TEMP or /tmp"; fi
+            if [ -n "$log" ] && [ -f "$log" ]; then tmo tail -n 50 "$log" || true; else echo "no opencode log found under $RUNNER_TEMP, $TMPDIR or /tmp"; fi
             echo
             echo "== disk"
             tmo df -h / 2>&1 || true
