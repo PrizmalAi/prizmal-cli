@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -236,23 +237,80 @@ func installProfileAPIKey(profileName string, settings config.Settings, flagKey 
 // because the endpoint decides which Switch would receive the profile's
 // credential.
 func sealProfile(profileName string, settings config.Settings, keySet, urlSet bool, flagURL string) error {
-	if profileName == "" || profileName == config.DefaultProfileName {
+	// An empty name is the default profile, which keeps every override it
+	// always had.
+	if profileName == "" {
+		profileName = config.DefaultProfileName
+	}
+	if profileName == config.DefaultProfileName {
 		return nil
 	}
-	if keySet {
-		return fmt.Errorf("profile %q reads only its own credential, so it refuses --api-key. Drop the flag, or pass --profile %s to launch with a key",
-			profileName, config.DefaultProfileName)
+	if err := sealCredential(profileName, keySet); err != nil {
+		return err
+	}
+	return sealEndpoint(profileName, settings, urlSet, flagURL)
+}
+
+// sealKind is the part of a profile a seal refusal is about, so a caller that
+// reports the refusal on its own line can tell the credential from the endpoint.
+type sealKind int
+
+const (
+	sealKindCredential sealKind = iota
+	sealKindEndpoint
+)
+
+// sealRefusal is a refusal of the seal, with the part it is about. Its message
+// is the sentence the operator reads, unchanged.
+type sealRefusal struct {
+	kind sealKind
+	msg  string
+}
+
+func (r *sealRefusal) Error() string { return r.msg }
+
+// refusalKind reports which part of the profile a seal error is about.
+func refusalKind(err error) (sealKind, bool) {
+	var refusal *sealRefusal
+	if errors.As(err, &refusal) {
+		return refusal.kind, true
+	}
+	return sealKindEndpoint, false
+}
+
+// sealCredential keeps a named profile's credential its own: a flag that would
+// replace it is refused.
+func sealCredential(profileName string, keySet bool) error {
+	if profileName == "" {
+		profileName = config.DefaultProfileName
+	}
+	if profileName == config.DefaultProfileName || !keySet {
+		return nil
+	}
+	return &sealRefusal{kind: sealKindCredential, msg: fmt.Sprintf("profile %q reads only its own credential, so it refuses --api-key. Drop the flag, or pass --profile %s to launch with a key",
+		profileName, config.DefaultProfileName)}
+}
+
+// sealEndpoint keeps a named profile's endpoint its own: a URL that names
+// another Switch is refused, and the refusal quotes both so the operator can see
+// which of the two is wrong.
+func sealEndpoint(profileName string, settings config.Settings, urlSet bool, flagURL string) error {
+	if profileName == "" {
+		profileName = config.DefaultProfileName
+	}
+	if profileName == config.DefaultProfileName {
+		return nil
 	}
 	if settings.BaseURL == "" {
-		return fmt.Errorf("profile %q names no Switch, so the URL cannot be checked against it: set base_url in its entry", profileName)
+		return &sealRefusal{kind: sealKindEndpoint, msg: fmt.Sprintf("profile %q names no Switch, so the URL cannot be checked against it: set base_url in its entry", profileName)}
 	}
 	if urlSet && !envconfig.SameBaseURL(flagURL, settings.BaseURL) {
-		return fmt.Errorf("profile %q belongs to %s, and --url names %s. Drop --url, or pass --profile %s to launch against another Switch",
-			profileName, settings.BaseURL, flagURL, config.DefaultProfileName)
+		return &sealRefusal{kind: sealKindEndpoint, msg: fmt.Sprintf("profile %q belongs to %s, and --url names %s. Drop --url, or pass --profile %s to launch against another Switch",
+			profileName, settings.BaseURL, flagURL, config.DefaultProfileName)}
 	}
 	if envURL := strings.TrimSpace(os.Getenv(envconfig.EnvVar)); envURL != "" && !envconfig.SameBaseURL(envURL, settings.BaseURL) {
-		return fmt.Errorf("profile %q belongs to %s, and $%s names %s. Unset the variable, or pass --profile %s to launch against another Switch",
-			profileName, settings.BaseURL, envconfig.EnvVar, envURL, config.DefaultProfileName)
+		return &sealRefusal{kind: sealKindEndpoint, msg: fmt.Sprintf("profile %q belongs to %s, and $%s names %s. Unset the variable, or pass --profile %s to launch against another Switch",
+			profileName, settings.BaseURL, envconfig.EnvVar, envURL, config.DefaultProfileName)}
 	}
 	return nil
 }

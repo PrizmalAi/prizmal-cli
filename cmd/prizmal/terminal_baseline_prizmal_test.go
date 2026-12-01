@@ -3,6 +3,9 @@
 package main
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"testing"
 )
@@ -45,6 +48,19 @@ var (
 	// stub listens on a different port every run.
 	baselineSwitchURL   = regexp.MustCompile(`http://127\.0\.0\.1:[0-9]+`)
 	baselineFingerprint = regexp.MustCompile(`Device fingerprint: [0-9a-f]{4}-[0-9a-f]{4}`)
+	// The doctor's switch line puts the stub's URL in its subject column, and
+	// that column is padded to a fixed width, so the port becomes # characters
+	// rather than a shorter token: a shorter one would move the line's detail
+	// out of the column the rest of the report uses, and digits would match the
+	// generic URL pattern below and be replaced anyway.
+	baselineDoctorSwitchURL = regexp.MustCompile(`(?m)^switch\s+http://127\.0\.0\.1:\d+\s*`)
+	// The doctor's round trip is the Switch's own answer time, which moves with
+	// the machine. It ends the line, so its length changes nothing else.
+	baselineDoctorLatency = regexp.MustCompile(`(ok, )\d+ ms`)
+	// A refused connection names the address the resolver picked, which is
+	// 127.0.0.1 on one machine and ::1 on another.
+	baselineDoctorDialAddr = regexp.MustCompile(`dial tcp \S+`)
+
 	// baselineBrowserFailure matches the parenthetical reason the login prints
 	// when it cannot open a browser. In a baseline run the reason is always the
 	// testing guard, which is an artifact of the harness and differs on a real
@@ -59,9 +75,17 @@ func withStableDeviceValues(screen string) string {
 	screen = baselineConsentURLPattern.ReplaceAllString(screen, "${1}<consent-url>${2}")
 	screen = baselineConfigPathPattern.ReplaceAllString(screen, "${1}<config-path>${2}")
 	screen = baselineBackupPath.ReplaceAllString(screen, "${1}<backup-path>${2}")
+	// The whole prefix is rebuilt at a fixed width: replacing only the port's
+	// digits would leave the line's own padding to depend on how many digits the
+	// stub's ephemeral port happened to have that run.
+	screen = baselineDoctorSwitchURL.ReplaceAllString(screen,
+		fmt.Sprintf("%-10s  %-30s  ", "switch", "http://127.0.0.1:#####"))
 	screen = baselineSwitchURL.ReplaceAllString(screen, "<switch-url>")
+	screen = baselineDoctorLatency.ReplaceAllString(screen, "${1}<n> ms")
+	screen = baselineDoctorDialAddr.ReplaceAllString(screen, "dial tcp <addr>:")
 	screen = baselineFingerprint.ReplaceAllString(screen, "Device fingerprint: <fp>")
 	screen = baselineBrowserFailure.ReplaceAllString(screen, "Could not open a browser automatically.")
+
 	return screen
 }
 
@@ -86,6 +110,50 @@ var prizmalBaselineCases = []baselineCase{
 		name: "help-100x120", cols: 100, rows: 120,
 		args:  []string{"--help"},
 		steps: []baselineStep{{waitFor: "[prizmal exited 0]"}},
+	},
+	// The doctor on a clean machine: every line ok or not applicable, so the
+	// report ends at exit 0. The saved default names a model the stub tenant
+	// serves, which is what makes the default line ok rather than a warning.
+	{
+		name: "doctor-clean-140x30", cols: 140, rows: 30,
+		args:        []string{"doctor"},
+		configExtra: map[string]any{"default_model": "smart"},
+		steps:       []baselineStep{{waitFor: "[prizmal exited"}},
+	},
+	// A codex profile file an older build wrote, naming another Switch. This is
+	// the drift the command exists for: the codex line warns, and the report
+	// ends at exit 1.
+	{
+		name: "doctor-codex-drift-140x30", cols: 140, rows: 30,
+		args:        []string{"doctor"},
+		configExtra: map[string]any{"default_model": "smart"},
+		setup: func(t *testing.T, home, _ string) {
+			t.Helper()
+			path := filepath.Join(home, ".codex", "prizmal.config.toml")
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			file := "[model_providers.prizmal]\nbase_url = \"https://api.staging.example/v1/\"\n"
+			if err := os.WriteFile(path, []byte(file), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		},
+		steps: []baselineStep{{waitFor: "[prizmal exited"}},
+	},
+	// A Switch that is not there: the switch line fails with what it saw, and
+	// the report ends at exit 2.
+	{
+		name: "doctor-unreachable-140x30", cols: 140, rows: 30,
+		args:        []string{"doctor"},
+		configExtra: map[string]any{"base_url": "http://127.0.0.1:1"},
+		steps:       []baselineStep{{waitFor: "[prizmal exited"}},
+	},
+	// A profile the file does not hold: no check ran, so the report ends at
+	// exit 3 and the profile line names the profiles the file does hold.
+	{
+		name: "doctor-unknown-profile-140x30", cols: 140, rows: 30,
+		args:  []string{"doctor", "--profile", "staging"},
+		steps: []baselineStep{{waitFor: "[prizmal exited"}},
 	},
 	// The first-run menu. The config file is absent, so ensureConfig prompts with
 	// the shared picker: the two ways to sign in, under the "Sign in" heading.

@@ -238,6 +238,35 @@ A `codex` launch gives Codex its own system prompt. It reads the prompt of the i
 | `prizmal profile list` | Print the profiles in the config file, the active one starred |
 | `prizmal profile use NAME` | Make NAME the profile a bare command runs |
 | `prizmal profile remove NAME` | Delete a named profile's entry, leaving its device files in place |
+| `prizmal doctor` | Report whether this machine can launch a harness against its Switch |
+
+## Doctor
+
+`prizmal doctor` reports whether this machine is set up to launch a harness against the Switch it is pointed at. It prints one line per check, sends one request, and writes nothing.
+
+```
+prizmal    0.4.1                          latest 0.4.1
+config     /home/you/.prizmal/config.json  present
+profile    default                        the default profile
+switch     https://api.prizmal.ai         ok, 312 ms
+credential device login, ~/.prizmal/device.key  expires in 5 days
+tenant     12 models                      ok
+default    frontier                       saved, listed
+claude     no file                        a launch writes none
+codex      ~/.codex/prizmal.config.toml   points at api.staging.example, warning
+cline      ~/.cline/data                  points at this switch
+kilo       no file                        a launch writes none
+opencode   no file                        a launch writes none
+pi         ~/.pi/agent/models.json        points at this switch
+updates    checked 3 hours ago
+1 warning, exit status 1
+```
+
+The lines are the CLI version and the release it was told about, the config file, the profile, the Switch and its round trip, the credential's source (never its value), the tenant's model count, the saved default, one line per harness whose file names a Switch, and the release-check cache. The three harnesses that get their endpoint on the command line write no file, and their line says so.
+
+The command sends one `GET /v1/models`, bounded at five seconds, with the credential a launch would send, and never mints a token: a stale device cache is reported, not refreshed. It changes nothing, so the fix for a harness file that names another Switch is not a flag here: a Cline launch rewrites its provider entry, `prizmal --persist pi` rewrites `models.json`, and `prizmal --restore codex` removes the profile file an older build left.
+
+`--json` prints one object with the same records. The exit status is 0 when every check passed or was not applicable, 1 on a warning, 2 on a failure, and 3 when the command could not run its checks: a profile the file does not hold, or a flag it does not know.
 
 ## Usage
 

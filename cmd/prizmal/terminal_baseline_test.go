@@ -250,7 +250,10 @@ func runBaselineCases(t *testing.T, cases []baselineCase, dir string, harnesses 
 	}
 
 	prizmalBin := filepath.Join(t.TempDir(), "prizmal")
-	if out, err := exec.Command("go", "build", "-o", prizmalBin, ".").CombinedOutput(); err != nil {
+	// The version is injected so a screen that prints it (the doctor's first
+	// line) reads a release rather than the pseudo-version of a checkout, which
+	// carries the commit and changes with every branch.
+	if out, err := exec.Command("go", "build", "-ldflags", "-X main.version=0.4.1", "-o", prizmalBin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("build prizmal: %v\n%s", err, out)
 	}
 

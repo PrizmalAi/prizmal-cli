@@ -1,0 +1,17 @@
+prizmal     0.4.1                           no release answer recorded
+config      ~/.prizmal/config.json          present
+profile     staging                         failed: no profile "staging" in config.json; it holds: default; expected a profile the file hold
+s
+switch      not checked: the profile is not resolved
+credential  not checked: the profile is not resolved
+tenant      not checked: the profile is not resolved
+default     not checked: the profile is not resolved
+claude      no file                         a launch writes none
+codex       ~/.codex/prizmal.config.toml    not checked: the profile is not resolved
+cline       ~/.cline/data                   not checked: the profile is not resolved
+kilo        no file                         a launch writes none
+opencode    no file                         a launch writes none
+pi          ~/.pi/agent/models.json         not checked: the profile is not resolved
+updates     no check recorded
+1 failure, exit status 3
+[prizmal exited 3]

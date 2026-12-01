@@ -205,15 +205,28 @@ func switchCatalogURL(base string) string {
 // switch key as a bearer token. It is the uncached reader: every other read of
 // the catalog in this file goes through cachedCatalog, which calls this once.
 func fetchSwitchCatalog(ctx context.Context) ([]LaunchModel, error) {
+	return fetchSwitchCatalogWith(ctx, "", envconfig.APIKey())
+}
+
+// fetchSwitchCatalogWith is fetchSwitchCatalog with the caller's credential,
+// which is what a reader that resolved its own bearer needs: doctor holds the
+// credential it decided a launch would send, and envconfig is not always it.
+func fetchSwitchCatalogWith(ctx context.Context, base, bearer string) ([]LaunchModel, error) {
 	ctx, cancel := context.WithTimeout(ctx, switchCatalogTimeout)
 	defer cancel()
 
+	host := envconfig.ConnectableHost()
+	if strings.TrimSpace(base) != "" {
+		host = envconfig.ConnectableBase(base)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		switchCatalogURL(envconfig.ConnectableHost().String()), nil)
+		switchCatalogURL(host.String()), nil)
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("Authorization", "Bearer "+envconfig.APIKey())
+	if bearer != "" {
+		req.Header.Set("Authorization", "Bearer "+bearer)
+	}
 	req.Header.Set("Accept", "application/json")
 
 	resp, err := http.DefaultClient.Do(req)
@@ -225,7 +238,7 @@ func fetchSwitchCatalog(ctx context.Context) ([]LaunchModel, error) {
 	if resp.StatusCode != http.StatusOK {
 		// The status line only. A response body from an auth failure is not
 		// somewhere to go looking for detail to print.
-		return nil, fmt.Errorf("model catalog request returned %s", resp.Status)
+		return nil, &CatalogHTTPError{Status: resp.StatusCode, Line: resp.Status}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, switchCatalogMaxBytes))
 	if err != nil {
@@ -583,6 +596,21 @@ func ListSwitchModels(ctx context.Context) ([]string, error) {
 	return LaunchableNames(catalog), nil
 }
 
+// ListSwitchModelsWith returns the names this bearer can route by, through one
+// request of its own rather than the per-process cache. It is doctor's reader:
+// the credential it sends is the one it resolved for the profile, which is not
+// always the one envconfig holds, and the command makes exactly one request.
+func ListSwitchModelsWith(ctx context.Context, base, bearer string) ([]string, error) {
+	catalog, err := fetchSwitchCatalogWith(ctx, base, bearer)
+	if err != nil {
+		return nil, err
+	}
+	if len(catalog) == 0 {
+		return nil, ErrNoModels
+	}
+	return LaunchableNames(withClaudeTiers(catalog)), nil
+}
+
 // LaunchableNames returns the names in catalog that a launch can send, in the
 // order the list carries them. Only an entry without a name is left out.
 func LaunchableNames(catalog []LaunchModel) []string {
@@ -595,6 +623,17 @@ func LaunchableNames(catalog []LaunchModel) []string {
 	}
 	return names
 }
+
+// CatalogHTTPError is the failure of a catalog fetch the Switch answered with a
+// status other than 200. The status is kept for a caller that reports it, which
+// is what tells a missing credential apart from a missing route.
+type CatalogHTTPError struct {
+	Status int
+	// Line is the status line the Switch sent, such as "401 Unauthorized".
+	Line string
+}
+
+func (e *CatalogHTTPError) Error() string { return "model catalog request returned " + e.Line }
 
 // CatalogError describes a failed catalog fetch in one line: the endpoint, the
 // source of the key the request sent, and the failure, which carries the HTTP

@@ -351,3 +351,12 @@ func Dir() (string, error) {
 	}
 	return filepath.Join(base, rel), nil
 }
+
+// LoadKeyFrom reads the device key under dir. Doctor reads a profile's key from
+// the directory it resolved, which is the same directory Dir returns, without
+// depending on the process-wide profile selection.
+func LoadKeyFrom(dir string) (*Key, error) { return loadKeyFrom(dir) }
+
+// LoadCachedTokenFrom reads the token cache under dir. A missing cache is not an
+// error: a device that never completed enrolment has none.
+func LoadCachedTokenFrom(dir string) (*CachedToken, error) { return loadCachedTokenFrom(dir) }

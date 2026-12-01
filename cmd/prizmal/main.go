@@ -378,6 +378,7 @@ func main() {
 	// without a model, a catalog or a harness.
 	addDeviceCommands(root)
 	root.AddCommand(profileCommands()...)
+	root.AddCommand(doctorCommand())
 
 	// Flag parsing stops at the first non-flag token, the integration name,
 	// and every later token is handed to the harness unchanged. Interspersed
