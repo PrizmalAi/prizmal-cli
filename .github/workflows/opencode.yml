@@ -103,21 +103,29 @@ jobs:
         timeout-minutes: 2
         run: |
           out="$RUNNER_TEMP/opencode-diagnostic.txt"
+          # timeout(1) is not on a stock macOS runner; gtimeout arrives with
+          # coreutils, and without either the command runs unbounded. Every
+          # capture keeps its bound this way on all three systems.
+          tmo() {
+            if command -v timeout >/dev/null 2>&1; then command timeout 20s "$@"
+            elif command -v gtimeout >/dev/null 2>&1; then command gtimeout 20s "$@"
+            else "$@"; fi
+          }
           {
             echo "== process tree (opencode, bun, node, npm)"
             # BSD ps rejects --forest and macOS has no ss, so the macOS leg
             # asks its own tools the same two questions.
             if [ "$(uname -s)" = "Darwin" ]; then
-              timeout 20s ps -ef 2>&1 | grep -Ei 'opencode|bun|node|npm' || true
+              tmo ps -ef 2>&1 | grep -Ei 'opencode|bun|node|npm' || true
             else
-              timeout 20s ps -ef --forest 2>&1 | grep -Ei 'opencode|bun|node|npm' || true
+              tmo ps -ef --forest 2>&1 | grep -Ei 'opencode|bun|node|npm' || true
             fi
             echo
             echo "== sockets (opencode, bun, node, npm)"
             if [ "$(uname -s)" = "Darwin" ]; then
-              timeout 20s lsof -nP -iTCP 2>&1 | grep -Ei 'opencode|bun|node|npm|SYN_SENT|ESTABLISHED' || true
+              tmo lsof -nP -iTCP 2>&1 | grep -Ei 'opencode|bun|node|npm|SYN_SENT|ESTABLISHED' || true
             else
-              timeout 20s ss -tanp 2>&1 | grep -Ei 'opencode|bun|node|npm|SYN-SENT|ESTAB' || true
+              tmo ss -tanp 2>&1 | grep -Ei 'opencode|bun|node|npm|SYN-SENT|ESTAB' || true
             fi
             echo
             echo "== opencode log, last 50 lines"
@@ -128,14 +136,14 @@ jobs:
             # head that closes the pipe, from ending the step under set -e.
             log="$HOME/.local/share/opencode/log/opencode.log"
             if [ ! -f "$log" ]; then
-              log=$(timeout 20s find "${RUNNER_TEMP:-/tmp}" "${TMPDIR:-/tmp}" /tmp -maxdepth 8 \
+              log=$(tmo find "${RUNNER_TEMP:-/tmp}" "${TMPDIR:-/tmp}" /tmp -maxdepth 8 \
                 -path '*/.local/share/opencode/log/opencode.log' 2>/dev/null | head -n 1) || true
             fi
-            if [ -n "$log" ] && [ -f "$log" ]; then timeout 20s tail -n 50 "$log" || true; else echo "no opencode log found under $HOME, $RUNNER_TEMP or /tmp"; fi
+            if [ -n "$log" ] && [ -f "$log" ]; then tmo tail -n 50 "$log" || true; else echo "no opencode log found under $RUNNER_TEMP, $TMPDIR or /tmp"; fi
             echo
             echo "== disk"
-            timeout 20s df -h / 2>&1 || true
-            timeout 20s df -h /tmp 2>&1 || true
+            tmo df -h / 2>&1 || true
+            tmo df -h /tmp 2>&1 || true
           } >"$out" 2>&1
           echo "wrote $out"
       - name: Diagnose a hung launch (Windows)
