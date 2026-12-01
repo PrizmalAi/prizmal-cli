@@ -105,10 +105,20 @@ jobs:
           out="$RUNNER_TEMP/opencode-diagnostic.txt"
           {
             echo "== process tree (opencode, bun, node, npm)"
-            timeout 20s ps -ef --forest 2>&1 | grep -Ei 'opencode|bun|node|npm' || true
+            # BSD ps rejects --forest and macOS has no ss, so the macOS leg
+            # asks its own tools the same two questions.
+            if [ "$(uname -s)" = "Darwin" ]; then
+              timeout 20s ps -ef 2>&1 | grep -Ei 'opencode|bun|node|npm' || true
+            else
+              timeout 20s ps -ef --forest 2>&1 | grep -Ei 'opencode|bun|node|npm' || true
+            fi
             echo
             echo "== sockets (opencode, bun, node, npm)"
-            timeout 20s ss -tanp 2>&1 | grep -Ei 'opencode|bun|node|npm|SYN-SENT|ESTAB' || true
+            if [ "$(uname -s)" = "Darwin" ]; then
+              timeout 20s lsof -nP -iTCP 2>&1 | grep -Ei 'opencode|bun|node|npm|SYN_SENT|ESTABLISHED' || true
+            else
+              timeout 20s ss -tanp 2>&1 | grep -Ei 'opencode|bun|node|npm|SYN-SENT|ESTAB' || true
+            fi
             echo
             echo "== opencode log, last 50 lines"
             # The harness tests start prizmal with HOME under the runner's temp

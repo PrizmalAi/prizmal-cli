@@ -2,6 +2,7 @@ package prizmalcli
 
 import (
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -90,6 +91,13 @@ func TestOpencodeLaunchFailureDiagnostic(t *testing.T) {
 		if !strings.Contains(s.Run, "-maxdepth 8") {
 			t.Errorf("step %q searches for opencode's log too shallowly; the sandbox puts it deeper than that", s.Name)
 		}
+		// macOS has no ss and its ps rejects --forest, so the capture asks
+		// its own tools there rather than writing two empty sections.
+		if strings.Contains(s.Run, "ps -ef --forest") {
+			if !strings.Contains(s.Run, `uname -s)" = "Darwin"`) || !strings.Contains(s.Run, "lsof -nP -iTCP") {
+				t.Errorf("step %q uses GNU-only tools without a macOS branch", s.Name)
+			}
+		}
 		// The runner executes this under `bash -e -o pipefail`. An unguarded
 		// find that fails, or a head that closes its pipe, would end the step
 		// before the disk section is written. The assignment spans two lines,
@@ -98,8 +106,18 @@ func TestOpencodeLaunchFailureDiagnostic(t *testing.T) {
 			t.Errorf("step %q assigns the log without `|| true`; set -e would end the capture", s.Name)
 		}
 	}
+	// Two captures are not enough: the promise is a bash one and a Windows
+	// one, so the second has to be pwsh. Two bash copies would leave the
+	// Windows leg with no capture at all, and the upload's
+	// if-no-files-found: ignore would hide it.
 	if got := len(captures); got < 2 {
 		t.Errorf("got %d diagnostic steps, want a bash and a Windows one", got)
+	}
+	if !slices.ContainsFunc(captures, func(i int) bool { return launch.Steps[i].Shell == "pwsh" }) {
+		t.Error("no diagnostic step runs under pwsh; the Windows leg would capture nothing")
+	}
+	if !slices.ContainsFunc(captures, func(i int) bool { return launch.Steps[i].Shell == "" || launch.Steps[i].Shell == "bash" }) {
+		t.Error("no diagnostic step runs under bash; the Linux and macOS legs would capture nothing")
 	}
 
 	u := launch.Steps[upload]
