@@ -1005,6 +1005,12 @@ func requestBody(r *http.Request) map[string]any {
 	return m
 }
 
+// offersTools reports whether a chat request lists at least one tool.
+func offersTools(body map[string]any) bool {
+	tools, _ := body["tools"].([]any)
+	return len(tools) > 0
+}
+
 // wantsToolCall reports whether any user message contains "stub-tool".
 //
 // Every user message is scanned, not just the last one: a harness appends
@@ -1167,7 +1173,9 @@ func handleChatCompletions(w http.ResponseWriter, r *http.Request, loop *toolScr
 	toolName := "stub_tool"
 	toolArgs := "{}"
 	// A compaction request is answered with the summary, so it takes no step.
-	if loop != nil && !isSummaryReply(reply, plan) {
+	// Nor does a request that offers no tools, such as a harness's title
+	// request: a real model cannot call a tool it was not offered.
+	if loop != nil && !isSummaryReply(reply, plan) && offersTools(body) {
 		if step, again := loop.next(); again {
 			toolCall = true
 			toolName = step.Name

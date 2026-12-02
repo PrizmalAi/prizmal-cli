@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -65,6 +66,98 @@ func TestHarnessLaunchOpencodeOutlivesOneDeviceToken(t *testing.T) {
 	}
 }
 
+// TestHarnessLaunchOpencodeOffersSearchToTheModel pins that the model sees
+// prizmal_search as a tool of its own. OpenCode 2.x files every tool that does
+// not opt out of Code Mode under its single execute tool, where the model finds
+// it only by writing a program. A direct call by name still runs it, so the
+// search turn alone cannot tell the two apart: the tools array of each chat
+// request is what the model is offered.
+func TestHarnessLaunchOpencodeOffersSearchToTheModel(t *testing.T) {
+	skipHarnessLaunchInShortMode(t)
+	harnessPath := harnessLaunchOnPath(t, "opencode")
+
+	rec := &stubserver.Recorder{}
+	searches := &searchRequests{}
+	srv := stubserver.NewServer(
+		stubserver.WithModels(harnessLaunchModel),
+		stubserver.WithRecorder(rec),
+		stubserver.WithToolSteps(stubserver.ToolStep{Name: "prizmal_search", Args: `{"query":"anything"}`}),
+		searches.option(),
+	)
+	t.Cleanup(srv.Close)
+	launchOpencodeToReply(t, harnessPath, srv.URL, false, harnessLaunchCases["opencode"].args)
+
+	// A title request offers no tools at all, so only a turn that offers some
+	// can be missing the search tool.
+	turns := 0
+	for _, call := range rec.ModelCalls() {
+		names := chatToolNames(call.Body)
+		if call.Path != "/v1/chat/completions" || len(names) == 0 {
+			continue
+		}
+		turns++
+		t.Logf("a chat request offered the model %v", names)
+		if !slices.Contains(names, "prizmal_search") {
+			t.Fatalf("a chat request offered the model %v, without prizmal_search", names)
+		}
+	}
+	if turns == 0 {
+		t.Fatal("the stub recorded no chat request that offers tools")
+	}
+	if len(searches.authorizations()) == 0 {
+		t.Fatal("the search turn never reached /v1/responses")
+	}
+}
+
+// searchRequests records the Authorization header of every request to
+// /v1/responses, the route the search tool calls.
+type searchRequests struct {
+	mu   sync.Mutex
+	auth []string
+}
+
+func (s *searchRequests) option() stubserver.ServerOption {
+	return stubserver.WithRequestLog(func(r stubserver.Request) {
+		if r.Path == "/v1/responses" {
+			s.mu.Lock()
+			s.auth = append(s.auth, r.Authorization)
+			s.mu.Unlock()
+		}
+	})
+}
+
+func (s *searchRequests) authorizations() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.auth)
+}
+
+// launchOpencodeToReply runs OpenCode through prizmal with harnessArgs against
+// the stub at srvURL, and fails the test unless the stub's reply reaches stdout.
+func launchOpencodeToReply(t *testing.T, harnessPath, srvURL string, enrollDevice bool, harnessArgs []string) {
+	t.Helper()
+	prizmalBin, home, project := harnessLaunchSandbox(t, srvURL, enrollDevice)
+	stdout, stderr, timedOut, runErr := runHarnessCommand(t, prizmalBin, home, project, harnessPath, "opencode", harnessArgs)
+	if !strings.Contains(stdout, stubserver.Reply) {
+		t.Fatalf("opencode did not finish the session (run error: %v, timed out: %v)\n--- stdout ---\n%s\n--- stderr ---\n%s",
+			runErr, timedOut, tail(stdout, 50), tail(stderr, 50))
+	}
+}
+
+// chatToolNames lists the function names a chat completions request offers.
+func chatToolNames(body map[string]any) []string {
+	tools, _ := body["tools"].([]any)
+	names := make([]string, 0, len(tools))
+	for _, tool := range tools {
+		entry, _ := tool.(map[string]any)
+		function, _ := entry["function"].(map[string]any)
+		if name, ok := function["name"].(string); ok {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 // TestHarnessLaunchOpencodeSearchOutlivesOneDeviceToken pins that the search
 // tool authenticates with a fresh token too. The stub scripts a sleep that
 // outlasts the first token and then a prizmal_search call, and refuses any
@@ -75,8 +168,7 @@ func TestHarnessLaunchOpencodeSearchOutlivesOneDeviceToken(t *testing.T) {
 	harnessPath := harnessLaunchOnPath(t, "opencode")
 
 	issuer := stubserver.NewDeviceTokenIssuer(piDeviceTokenLife)
-	var mu sync.Mutex
-	var searchAuth []string
+	searches := &searchRequests{}
 	srv := stubserver.NewServer(
 		stubserver.WithModels(harnessLaunchModel),
 		stubserver.WithShortLivedDeviceTokens(issuer),
@@ -84,26 +176,12 @@ func TestHarnessLaunchOpencodeSearchOutlivesOneDeviceToken(t *testing.T) {
 			stubserver.ToolStep{Name: "bash", Args: `{"command":"sleep 3","description":"wait"}`},
 			stubserver.ToolStep{Name: "prizmal_search", Args: `{"query":"anything"}`},
 		),
-		stubserver.WithRequestLog(func(r stubserver.Request) {
-			if r.Path == "/v1/responses" {
-				mu.Lock()
-				searchAuth = append(searchAuth, r.Authorization)
-				mu.Unlock()
-			}
-		}),
+		searches.option(),
 	)
 	t.Cleanup(srv.Close)
+	launchOpencodeToReply(t, harnessPath, srv.URL, true, harnessLaunchCases["opencode"].args)
 
-	prizmalBin, home, project := harnessLaunchSandbox(t, srv.URL, true)
-	harnessArgs := harnessLaunchCases["opencode"].args
-	stdout, stderr, timedOut, runErr := runHarnessCommand(t, prizmalBin, home, project, harnessPath, "opencode", harnessArgs)
-
-	if !strings.Contains(stdout, stubserver.Reply) {
-		t.Fatalf("opencode did not finish the session (run error: %v, timed out: %v)\n--- stdout ---\n%s\n--- stderr ---\n%s",
-			runErr, timedOut, tail(stdout, 50), tail(stderr, 50))
-	}
-	mu.Lock()
-	defer mu.Unlock()
+	searchAuth := searches.authorizations()
 	if len(searchAuth) == 0 {
 		t.Fatal("the search tool never called /v1/responses")
 	}

@@ -584,17 +584,7 @@ func TestNonStreamingToolCallReportsToolCallsFinishReason(t *testing.T) {
 	srv := New()
 	defer srv.Close()
 
-	resp := postWithAuth(t, srv.URL+"/v1/chat/completions", `{"model":"prizmal/stub","messages":[{"role":"user","content":"use stub-tool"}]}`)
-	defer func() { _ = resp.Body.Close() }()
-	var body map[string]any
-	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-		t.Fatal(err)
-	}
-	choices, _ := body["choices"].([]any)
-	if len(choices) == 0 {
-		t.Fatalf("no choices in %v", body)
-	}
-	first, _ := choices[0].(map[string]any)
+	first := firstChatChoice(t, srv.URL, `{"model":"prizmal/stub","messages":[{"role":"user","content":"use stub-tool"}]}`)
 	msg, _ := first["message"].(map[string]any)
 	if _, ok := msg["tool_calls"].([]any); !ok {
 		t.Fatalf("expected a tool_calls message, got %v", msg)
@@ -831,4 +821,49 @@ func TestRequestLogSeesEveryRequest(t *testing.T) {
 	if len(seen) != 1 || seen[0].Method != "GET" || seen[0].Path != "/v1/models" || seen[0].Authorization != "Bearer "+StubKey {
 		t.Fatalf("seen = %+v", seen)
 	}
+}
+
+// A request that offers no tools, such as a harness's title request, cannot
+// receive a tool call from a real model, so it leaves the script untouched and
+// the next request that offers tools gets the step.
+func TestToolStepsSkipARequestThatOffersNoTools(t *testing.T) {
+	srv := NewServer(WithToolSteps(ToolStep{Name: "lookup", Args: `{}`}))
+	defer srv.Close()
+
+	call := func(body string) map[string]any {
+		msg, _ := firstChatChoice(t, srv.URL, body)["message"].(map[string]any)
+		return msg
+	}
+
+	title := call(`{"model":"prizmal/stub","messages":[{"role":"user","content":"name this chat"}]}`)
+	if _, ok := title["tool_calls"]; ok {
+		t.Fatalf("a request without tools got a tool call: %v", title)
+	}
+	turn := call(`{"model":"prizmal/stub","messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"lookup"}}]}`)
+	calls, _ := turn["tool_calls"].([]any)
+	if len(calls) != 1 {
+		t.Fatalf("the first request with tools got %v, want the scripted call", turn)
+	}
+	function, _ := calls[0].(map[string]any)["function"].(map[string]any)
+	if function["name"] != "lookup" {
+		t.Fatalf("tool call = %v, want lookup", function)
+	}
+}
+
+// firstChatChoice posts body to the stub's non-streaming chat completions
+// route and returns the answer's first choice.
+func firstChatChoice(t *testing.T, srvURL, body string) map[string]any {
+	t.Helper()
+	resp := postWithAuth(t, srvURL+"/v1/chat/completions", body)
+	defer func() { _ = resp.Body.Close() }()
+	var decoded map[string]any
+	if err := json.NewDecoder(resp.Body).Decode(&decoded); err != nil {
+		t.Fatal(err)
+	}
+	choices, _ := decoded["choices"].([]any)
+	if len(choices) == 0 {
+		t.Fatalf("no choices in %v", decoded)
+	}
+	first, _ := choices[0].(map[string]any)
+	return first
 }

@@ -237,6 +237,9 @@ async function bearer() {
 
 const search = {
   name: "__TOOL_ID__",
+  // OpenCode 2.x files a tool under Code Mode's execute tool unless it opts
+  // out, and the model then never sees it in its tool list.
+  options: { codemode: false },
   description:
     "Search the web through PrizmalSwitch. Returns a summary of current sources with their URLs. " +
     "Use it for anything that postdates the model's training data, or that needs a citable source.",
