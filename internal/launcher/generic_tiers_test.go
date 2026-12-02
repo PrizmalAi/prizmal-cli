@@ -138,3 +138,46 @@ func TestCheckRoutableAcceptsClaudeNamesForAHeldGenericTier(t *testing.T) {
 		t.Error("CheckRoutable(sonnet) = nil, want the unheld sonnet tier refused")
 	}
 }
+
+// A Claude Code tier word names a row in Claude Code's picker, not a model the
+// Switch routes. The launch resolves it to the alias of the tier the tenant
+// holds before it builds the model list, so the launch runs, and its picker
+// checks, the tier's own row instead of one row per spelling.
+func TestTierWordResolvesToTheHeldAlias(t *testing.T) {
+	catalog := genericTenant()
+	for in, want := range map[string]string{
+		"opus":     "frontier",
+		"Opus":     "frontier",
+		"opus[1m]": "frontier",
+		// best runs the fable tier, which this tenant holds no premier for.
+		"best": "best",
+		// The tenant holds no sonnet (core) tier, so the word is left for
+		// the launch's unheld-tier variables to resolve.
+		"sonnet": "sonnet",
+		// A catalog that names a config opus keeps serving it.
+		"sample-model-a": "sample-model-a",
+	} {
+		if got := AliasFor(catalog, in, tiers.ClaudeCode); got != want {
+			t.Errorf("AliasFor(%q, claude) = %q, want %q", in, got, want)
+		}
+	}
+	// A held fable tier makes best the fable alias's name.
+	fable := withClaudeTiers([]LaunchModel{{Name: "smart", Tiers: []tiers.Tier{tiers.Premier}}})
+	if got := AliasFor(fable, "best", tiers.ClaudeCode); got != "premier" {
+		t.Errorf("AliasFor(best) with the fable tier held = %q, want premier", got)
+	}
+	// A vocabulary whose words the Switch does not route is left to its own
+	// route rule.
+	if got := AliasFor(catalog, "sol", tiers.Codex); got != "sol" {
+		t.Errorf("AliasFor(sol, codex) = %q, want it unchanged", got)
+	}
+	// A tenant whose generic alias is held and whose catalog also lists a
+	// config literally named opus keeps the config.
+	named := withClaudeTiers([]LaunchModel{
+		{Name: "smart", Tiers: []tiers.Tier{tiers.Frontier}},
+		{Name: "opus"},
+	})
+	if got := AliasFor(named, "opus", tiers.ClaudeCode); got != "opus" {
+		t.Errorf("AliasFor(opus) with a config of that name = %q, want the config", got)
+	}
+}

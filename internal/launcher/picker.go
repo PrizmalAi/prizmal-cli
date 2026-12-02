@@ -90,6 +90,44 @@ func RouteNameFor(catalog []LaunchModel, name string, vocab tiers.Vocabulary) st
 	return name
 }
 
+// AliasFor is the name a launch should route for a harness word an operator
+// typed, or name itself when no held tier answers it.
+//
+// Claude Code's vocabulary is the one whose words are not row names: it
+// resolves opus, sonnet, haiku, fable, best and opusplan to its own ids inside
+// the client, and the launch maps those ids onto the tenant's aliases. A
+// launch model that is one of the words is not the id, so the launch keeps its
+// own row for the word beside the tier's row, and the operator reads the same
+// tier twice under two spellings. Resolving the word to the tier's held alias
+// before the model list is built makes the launch name the tier's own row.
+//
+// A catalog name wins over the word. A tenant whose config is literally named
+// opus keeps that config: the launch model is what ANTHROPIC_DEFAULT_OPUS_MODEL
+// carries, so the word routes to it as it always has. A word whose tier the
+// tenant does not hold is returned unchanged, because no alias routes it and
+// the unheld-tier variables resolve it to the launch model.
+//
+// Every other vocabulary's words are labels for tiers whose aliases the Switch
+// routes, and RouteNameFor resolves those before a list is built, so this
+// leaves them alone.
+func AliasFor(catalog []LaunchModel, name string, vocab tiers.Vocabulary) string {
+	if vocab != tiers.ClaudeCode || len(catalog) == 0 || name == "" {
+		return name
+	}
+	if _, ok := FindCatalogModel(catalog, name); ok {
+		return name
+	}
+	tier, ok := claudecode.TierWord(ModelNameWithoutSuffix(name))
+	if !ok {
+		return name
+	}
+	generic, ok := claudecode.GenericTier(tier)
+	if !ok || !holdsGeneric(catalog, generic) {
+		return name
+	}
+	return generic.Alias()
+}
+
 // ModelRow is one row of the model picker, and one option of the launched
 // harness's own picker. Label is what a person reads and Model is the id that
 // routes. BehavesAs and Description are empty for a model with no tier word.

@@ -1042,6 +1042,14 @@ func launch(name string, extraArgs []string, cfg *config.Config, profileName str
 	chosen = launcher.RouteNameFor(catalog, chosen, vocab)
 	subagentModel = launcher.RouteNameFor(catalog, subagentModel, vocab)
 
+	// Claude Code's tier words are its own names for its picker's rows, not
+	// models the Switch routes. A launch whose model is one of them resolves
+	// to the row's own name here, before the model list is built: the launch
+	// runs the tier's row, and its own picker shows that row once instead of a
+	// second row named after the word.
+	chosen = launcher.AliasFor(catalog, chosen, vocab)
+	subagentModel = launcher.AliasFor(catalog, subagentModel, vocab)
+
 	// A name the operator typed or saved is sent to the Switch as it is.
 	// GET /v1/models lists each config under its own name and never the
 	// aliases the Switch also routes to it, such as the legacy
