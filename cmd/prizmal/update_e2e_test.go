@@ -232,6 +232,37 @@ func TestVersionSaysNothingWhenCurrent(t *testing.T) {
 	}
 }
 
+// --version=false is a launch that asked for no version line, so it gets the
+// launch's one notice and no second query after the harness exits.
+func TestVersionFalseLaunchesWithASingleNotice(t *testing.T) {
+	r := newUpdateRig(t, 200, "v0.2.0")
+	code, stdout, stderr := r.run(nil, "--version=false", "-m", "smart", "claude")
+	if code != 0 || !r.launched() {
+		t.Fatalf("exit %d, launched %v\n%s", code, r.launched(), stderr)
+	}
+	if strings.Contains(stdout, "prizmal version") {
+		t.Errorf("printed a version line: %q", stdout)
+	}
+	if got := strings.Count(stderr, warning); got != 1 {
+		t.Errorf("the notice appeared %d times, want the launch's once:\n%s", got, stderr)
+	}
+	if got := r.hits.Load(); got != 1 {
+		t.Errorf("release host got %d requests, want the launch's one", got)
+	}
+}
+
+// --help=false leaves --version to print the line, so the notice follows it.
+func TestVersionWithHelpFalseStillWarns(t *testing.T) {
+	r := newUpdateRig(t, 200, "v0.2.0")
+	code, stdout, stderr := r.run(nil, "--version", "--help=false")
+	if code != 0 || stdout != "prizmal version 0.1.2\n" {
+		t.Fatalf("exit %d, stdout %q", code, stdout)
+	}
+	if !strings.Contains(stderr, warning) {
+		t.Errorf("stderr lacks the notice:\n%s", stderr)
+	}
+}
+
 // A config a launch refuses is no reason for a version ask to fail: the line
 // stands alone and the exit code stays zero.
 func TestVersionSurvivesAnUnreadableConfig(t *testing.T) {

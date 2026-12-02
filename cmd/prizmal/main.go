@@ -407,12 +407,17 @@ func main() {
 	}
 }
 
-// versionRequested reports whether this run printed the version line. Cobra
-// prints help instead when both flags are given, so a run that printed help
-// asked no version question.
+// versionRequested reports whether this run printed the version line. It reads
+// the flags' values, not whether they were set: --version=false is a launch
+// that asked for no version line, and --help=false leaves the version line
+// printed. Cobra prints help instead of the version when both are true.
 func versionRequested(root *cobra.Command) bool {
-	version, help := root.Flags().Lookup("version"), root.Flags().Lookup("help")
-	return version != nil && version.Changed && (help == nil || !help.Changed)
+	version, err := root.Flags().GetBool("version")
+	if err != nil || !version {
+		return false
+	}
+	help, err := root.Flags().GetBool("help")
+	return err != nil || !help
 }
 
 // configKeySource names the place the selected profile's key came from, so the
