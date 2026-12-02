@@ -5,16 +5,32 @@ import (
 	"testing"
 )
 
+// modelArgsCase is one expectation on the argv opencodeModelArgs builds.
+type modelArgsCase struct {
+	name  string
+	major openCodeMajor
+	args  []string
+	want  []string
+}
+
+// checkModelArgsCases runs each case against opencodeModelArgs with a fixed
+// binary path and model, so a table states only what its test is about.
+func checkModelArgsCases(t *testing.T, cases []modelArgsCase) {
+	t.Helper()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := opencodeModelArgs(tc.major, "oc", "prizmal/m", tc.args); !slices.Equal(got, tc.want) {
+				t.Errorf("opencodeModelArgs = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 // OpenCode 2.x's run has no --variant flag and refuses a second --model, so a
 // 2.x launch moves the variant onto the model reference it passes, as
 // provider/model#variant. 1.x keeps its own --variant flag.
 func TestOpencodeModelArgsCarryTheVariant(t *testing.T) {
-	cases := []struct {
-		name  string
-		major openCodeMajor
-		args  []string
-		want  []string
-	}{
+	cases := []modelArgsCase{
 		{
 			name:  "2.x run with --variant value",
 			major: openCodeMajor2,
@@ -46,13 +62,7 @@ func TestOpencodeModelArgsCarryTheVariant(t *testing.T) {
 			want:  []string{"oc", "--model", "prizmal/m", "run", "--variant", "high", "hi"},
 		},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := opencodeModelArgs(tc.major, "oc", "prizmal/m", tc.args); !slices.Equal(got, tc.want) {
-				t.Errorf("opencodeModelArgs = %q, want %q", got, tc.want)
-			}
-		})
-	}
+	checkModelArgsCases(t, cases)
 }
 
 // A launch that hands OpenCode its TUI arguments carries no --model, whatever
@@ -60,16 +70,12 @@ func TestOpencodeModelArgsCarryTheVariant(t *testing.T) {
 // a launch that falls open to 1.x runs a binary the version check accepted
 // but this launcher could not key. A genuine 1.x install never reaches a
 // launch: the version check stops it with the upgrade offer, so the 1.x row
-// here is the fallback path alone. A run keeps the flag on both majors, before the subcommand on 1.x,
-// where that is the one form the installed major accepts.
+// here is the fallback path alone. A run keeps the flag on both majors,
+// before the subcommand on 1.x, where that is the one form the installed
+// major accepts.
 func TestOpenCodeTUILaunchTakesNoModelFlag(t *testing.T) {
 	tuiArgs := []string{"--standalone", "--session", "ses_x", "--prompt", "hi"}
-	cases := []struct {
-		name  string
-		major openCodeMajor
-		args  []string
-		want  []string
-	}{
+	cases := []modelArgsCase{
 		{
 			name:  "2.x TUI",
 			major: openCodeMajor2,
@@ -113,11 +119,5 @@ func TestOpenCodeTUILaunchTakesNoModelFlag(t *testing.T) {
 			want:  []string{"oc", "--model", "prizmal/m", "run", "hi"},
 		},
 	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if got := opencodeModelArgs(tc.major, "oc", "prizmal/m", tc.args); !slices.Equal(got, tc.want) {
-				t.Errorf("opencodeModelArgs = %q, want %q", got, tc.want)
-			}
-		})
-	}
+	checkModelArgsCases(t, cases)
 }
