@@ -1,0 +1,35 @@
+{
+  "opencode": {
+    "id": "opencode",
+    "name": "OpenCode",
+    "env": [],
+    "npm": "@ai-sdk/openai-compatible",
+    "api": "http://127.0.0.1:9/v1",
+    "models": {
+      "big-pickle": {
+        "id": "big-pickle",
+        "name": "Big Pickle",
+        "release_date": "2025-10-17",
+        "limit": { "context": 200000 },
+        "tool_call": true
+      }
+    }
+  },
+  "thirdparty": {
+    "id": "thirdparty",
+    "name": "Third Party",
+    "env": ["THIRDPARTY_API_KEY"],
+    "npm": "@ai-sdk/openai-compatible",
+    "api": "http://127.0.0.1:9/v1",
+    "models": {
+      "third-model": {
+        "id": "third-model",
+        "name": "Third Model",
+        "release_date": "2025-10-17",
+        "limit": { "context": 200000 },
+        "tool_call": true,
+        "cost": { "input": 1, "output": 2 }
+      }
+    }
+  }
+}

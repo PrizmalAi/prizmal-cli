@@ -256,12 +256,27 @@ func opencodeSubcommandIndex(args []string) int {
 }
 
 // childEnv is the environment opencode runs in: the inherited environment
-// without any OPENCODE_CONFIG_DIR, then the variables the launch adds. opencode
-// reads one config directory from that variable, so a value the user set for
-// their own tools is replaced for this launch, even when the search tool could
-// not be written and the launch sets none.
+// without any OPENCODE_CONFIG_DIR, then the variables the launch adds.
+// opencode reads one config directory from that variable, so a value the user
+// set for their own tools is replaced for this launch.
+//
+// A launch that pins its catalog drops an inherited OPENCODE_MODELS_PATH too,
+// so the catalog the launch wrote is the one opencode reads. A launch with no
+// model resolves nothing to pin, and keeps the operator's own catalog.
 func (o *OpenCode) childEnv(model string, models []launch.LaunchModel) []string {
-	return launch.ChildEnv([]string{"OPENCODE_CONFIG_DIR"}, o.envVars(model, models))
+	drop := []string{"OPENCODE_CONFIG_DIR"}
+	if o.pinsCatalog(model, models) {
+		drop = append(drop, openCodeModelsPathEnv)
+	}
+	return launch.ChildEnv(drop, o.envVars(model, models))
+}
+
+// pinsCatalog reports whether the launch exports a provider config, and so
+// must pin an empty model catalog. A launch with no model resolves nothing,
+// exports no config, and leaves opencode's own catalog in place: it is a plain
+// OpenCode launch, and an empty catalog would leave it with no models at all.
+func (o *OpenCode) pinsCatalog(model string, models []launch.LaunchModel) bool {
+	return len(resolveOpenCodeRunModels(model, models)) > 0
 }
 
 // envVars returns the variables prizmal adds to the opencode child process, on
@@ -280,7 +295,7 @@ func (o *OpenCode) envVars(model string, models []launch.LaunchModel) []string {
 	if content := o.resolveContent(model, models); content != "" {
 		env = append(env, "OPENCODE_CONFIG_CONTENT="+content)
 	}
-	return append(env, o.searchDirEnv(model)...)
+	return append(env, o.searchDirEnv(model, models)...)
 }
 
 // searchDirEnv is the part of the environment that depends on the search
@@ -288,7 +303,7 @@ func (o *OpenCode) envVars(model string, models []launch.LaunchModel) []string {
 // tool reads. The auth plugin in the same directory is Run's, through
 // prepareAuthPlugin. A search tool that cannot be set up is dropped with one
 // notice naming the feature and the reason.
-func (o *OpenCode) searchDirEnv(model string) []string {
+func (o *OpenCode) searchDirEnv(model string, models []launch.LaunchModel) []string {
 	dir, err := openCodeSearchDir()
 	if err != nil {
 		noticeDegraded("web search", "cannot resolve the home directory: "+err.Error())
@@ -323,6 +338,26 @@ func (o *OpenCode) searchDirEnv(model string) []string {
 		"OPENCODE_CONFIG_DIR=" + dir,
 		openCodeSearchURLEnv + "=" + envconfig.OpenAIBaseURL(false),
 		openCodeSearchModelEnv + "=" + model,
+	}
+	// Pin the model catalog the same way. 2.x's TUI picks a new session's
+	// model from the inline config only while that model is in its model list,
+	// and the prizmal provider registers a moment after the location boots. A
+	// startup --prompt is submitted as soon as any model list exists, so with
+	// opencode's own catalog in place the first prompt could run on one of
+	// those models instead: a free model on a signed-out machine, or the
+	// operator's own provider when its key is in the environment. An empty
+	// catalog leaves the launch's own models as the only ones to pick, so the
+	// prompt waits for the prizmal model. The launch's provider and models come
+	// from the inline config, so the Switch's models are unaffected.
+	if o.pinsCatalog(model, models) {
+		if path, err := writeOpenCodeModelsCatalog(dir); err != nil {
+			// Without the pinned catalog the launch still works; the first
+			// prompt may run on another provider's model, which is why this is
+			// degraded rather than fatal.
+			_, _ = fmt.Fprintf(noticeOut, "prizmal: the first prompt may run on another provider's model: cannot write %s\n", path)
+		} else {
+			env = append(env, openCodeModelsPathEnv+"="+path)
+		}
 	}
 	if !envconfig.DeviceMode() || envconfig.RelayMode() {
 		return append(env, openCodeSearchKeyEnv+"="+envconfig.APIKey())

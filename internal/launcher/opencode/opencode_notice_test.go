@@ -58,21 +58,26 @@ func TestOpenCodeUnwritableSearchDirKeepsInvariantEnv(t *testing.T) {
 	}
 }
 
-func TestOpenCodeUnwritableSearchDirNamesWebSearch(t *testing.T) {
+func TestOpenCodeUnwritableSearchDirNamesWebSearchAndTheCatalog(t *testing.T) {
 	home := blockSearchDir(t)
 	out := captureNotices(t)
 
 	(&OpenCode{}).envVars("wire-test-model", wireKeyTestModel())
 
 	lines := noticeLines(out)
-	if len(lines) != 1 {
-		t.Fatalf("got %d notices, want 1: %q", len(lines), out.String())
+	if len(lines) != 2 {
+		t.Fatalf("got %d notices, want 2: %q", len(lines), out.String())
 	}
 	if !strings.HasPrefix(lines[0], "prizmal: web search is off on this launch: cannot write ") {
 		t.Errorf("notice = %q", lines[0])
 	}
-	if !strings.Contains(lines[0], home) {
-		t.Errorf("notice %q does not name the path under %s", lines[0], home)
+	if !strings.HasPrefix(lines[1], "prizmal: the first prompt may run on another provider's model: cannot write ") {
+		t.Errorf("notice = %q", lines[1])
+	}
+	for _, line := range lines {
+		if !strings.Contains(line, home) {
+			t.Errorf("notice %q does not name the path under %s", line, home)
+		}
 	}
 }
 
