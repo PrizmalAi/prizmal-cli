@@ -10,10 +10,12 @@ import (
 )
 
 // A release the operator put off at a launch is still the answer to an
-// explicit question, and the question leaves the launch's record alone.
+// explicit question, and the question leaves the launch's record alone. The
+// store is the one query would read if it consulted the launch record: the
+// file beside the config under HOME.
 func TestQueryReportsASnoozedReleaseAndWritesNothing(t *testing.T) {
 	setHome(t, t.TempDir())
-	state := stateStore{dir: t.TempDir()}
+	state := defaultState()
 	if err := snooze(state, now, Outcome{Install: archInst, Latest: "v0.2.0"}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +41,7 @@ func TestQueryReportsASnoozedReleaseAndWritesNothing(t *testing.T) {
 // The daily record does not stand in for the answer: a query asks every time.
 func TestQueryAsksEvenWhenTheDailyCheckRan(t *testing.T) {
 	setHome(t, t.TempDir())
-	state := stateStore{dir: t.TempDir()}
+	state := defaultState()
 	check(now, archInst, state, (&counter{tag: "v0.1.2"}).latest)
 
 	q := &counter{tag: "v0.2.0"}
