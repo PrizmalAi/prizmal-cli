@@ -375,6 +375,13 @@ var updateBaselineCases = func() []baselineCase {
 			update: &updateScenario{install: install, latest: latest},
 			steps:  []baselineStep{{waitFor: "Continue"}}}
 	}
+	// version is `prizmal --version`, which carries the same notice after the
+	// version line for the install it poses as.
+	version := func(name, install, newest string) baselineCase {
+		return baselineCase{name: name, cols: 100, rows: 30, args: []string{"--version"},
+			update: &updateScenario{install: install, latest: newest},
+			steps:  []baselineStep{stepPrizmalExit}}
+	}
 	return []baselineCase{
 		offer("update-offer-homebrew-100x30", "homebrew"),
 		offer("update-offer-go-install-100x30", "go-install"),
@@ -389,18 +396,9 @@ var updateBaselineCases = func() []baselineCase {
 		{name: "update-offer-escape-100x30", cols: 100, rows: 30, args: launch,
 			update: &updateScenario{install: "homebrew", latest: latest},
 			steps:  []baselineStep{{waitFor: "Upgrade now"}, {key: "Escape", waitFor: "[prizmal exited"}}},
-		// `prizmal --version` carries the same notice, after the version
-		// line on stdout, for the archive install that downloads its release
-		// and the homebrew one that upgrades itself.
-		{name: "version-current-100x30", cols: 100, rows: 30, args: []string{"--version"},
-			update: &updateScenario{install: "archive", latest: "v0.1.2"},
-			steps:  []baselineStep{stepPrizmalExit}},
-		{name: "version-newer-archive-100x30", cols: 100, rows: 30, args: []string{"--version"},
-			update: &updateScenario{install: "archive", latest: latest},
-			steps:  []baselineStep{stepPrizmalExit}},
-		{name: "version-newer-homebrew-100x30", cols: 100, rows: 30, args: []string{"--version"},
-			update: &updateScenario{install: "homebrew", latest: latest},
-			steps:  []baselineStep{stepPrizmalExit}},
+		version("version-current-100x30", "archive", "v0.1.2"),
+		version("version-newer-archive-100x30", "archive", latest),
+		version("version-newer-homebrew-100x30", "homebrew", latest),
 		warn("update-warning-archive-100x30", "archive"),
 		warn("update-warning-source-100x30", "source"),
 		{name: "update-warning-continue-100x30", cols: 100, rows: 30, args: launch,
