@@ -101,6 +101,7 @@ var opencodeValueFlags = map[string]bool{
 	"--prompt": true, "--agent": true,
 	"--format": true, "--title": true,
 	"--server": true, "--log-level": true,
+	"--variant": true,
 }
 
 // OpenCodeInstaller is OpenCode's install story. Its curl installer writes the
@@ -195,8 +196,35 @@ func opencodeModelArgs(major openCodeMajor, path, model string, args []string) [
 		return append([]string{path}, args...)
 	}
 	out := append([]string{path}, args[:i+1]...)
+	rest, variant := takeVariant(args[i+1:])
+	if variant != "" {
+		model += "#" + variant
+	}
 	out = append(out, "--model", model)
-	return append(out, args[i+1:]...)
+	return append(out, rest...)
+}
+
+// takeVariant removes --variant from a 2.x run's arguments and returns its
+// value. 2.x's run has no --variant flag and refuses a second --model, and it
+// reads the variant from the model reference instead, as provider/model#variant.
+// Arguments after "--" are the prompt's, so the scan stops there.
+func takeVariant(args []string) (rest []string, variant string) {
+	rest = make([]string, 0, len(args))
+	for i := 0; i < len(args); i++ {
+		arg := args[i]
+		switch {
+		case arg == "--":
+			return append(rest, args[i:]...), variant
+		case arg == "--variant" && i+1 < len(args):
+			variant = args[i+1]
+			i++
+		case strings.HasPrefix(arg, "--variant="):
+			variant = strings.TrimPrefix(arg, "--variant=")
+		default:
+			rest = append(rest, arg)
+		}
+	}
+	return rest, variant
 }
 
 // opencodeSubcommandIndex returns the index of the first positional argument,
@@ -508,22 +536,18 @@ const openCodeContextWindow = 1_000_000
 // for an output budget.
 const openCodeMaxOutputTokens = 32_000
 
-// buildModelEntries builds one major's models map. On a major whose
-// capability row sets dropsReasoningFields (2.x today), it sends no
-// "reasoning" or "variants" field at all — 2.x's config migration drops both
-// with only a logged warning — and sends "tool_call" instead, the field
-// 2.x's migration reads for a model's tool-calling support. The Switch's
-// catalogue carries no per-model signal for tool-calling today, so every
-// model declares it; this is a known gap against a true per-model signal,
-// not a default this launcher chose over one.
-//
-// A thinking model's reasoning-effort variants have no 2.x-native
-// replacement yet in what this launcher's live-run audit found, so a 2.x
-// launch loses --variant control for a thinking model until one is found.
-// That is the degradation this change accepts for 2.x, not a bug to fix
-// here.
+// buildModelEntries builds one major's models map. A thinking model gets
+// "reasoning" and one variant per reasoning effort on every major: 2.x's
+// config migration turns each variant's reasoningEffort into a setting of its
+// own variant, and a run picks one with --variant, which opencodeModelArgs
+// moves onto the model reference for 2.x. A major whose capability row sets
+// declaresToolCall (2.x today) also gets "tool_call", the field 2.x's
+// migration reads for a model's tool-calling support. The Switch's catalogue
+// carries no per-model signal for tool-calling today, so every model declares
+// it; this is a known gap against a true per-model signal, not a default this
+// launcher chose over one.
 func buildModelEntries(modelList []launch.LaunchModel, major openCodeMajor) map[string]any {
-	drop := capabilitiesFor(major).dropsReasoningFields
+	toolCall := capabilitiesFor(major).declaresToolCall
 	models := make(map[string]any)
 	for _, model := range modelList {
 		// The declared input modalities come from the capability vocabulary in
@@ -541,10 +565,10 @@ func buildModelEntries(modelList []launch.LaunchModel, major openCodeMajor) map[
 				"output": []string{"text"},
 			},
 		}
-		switch {
-		case drop:
+		if toolCall {
 			entry["tool_call"] = true
-		case model.HasCapability("thinking"):
+		}
+		if model.HasCapability("thinking") {
 			entry["reasoning"] = true
 			// Every effort is offered and none is the default: the Switch
 			// reports which models reason and decides what a route does with

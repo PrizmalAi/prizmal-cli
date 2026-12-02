@@ -75,6 +75,9 @@ type Entry struct {
 	Description string
 	// Tiers is the `tiers` array: every generic tier the Switch lists.
 	Tiers []string
+	// Reasoning sends `reasoning: true`, the Switch's mark of a model that
+	// takes a reasoning effort.
+	Reasoning bool
 }
 
 // Recorder keeps the JSON body of every POST /v1/responses the stub receives,
@@ -433,6 +436,9 @@ func WithEntries(entries ...Entry) ServerOption {
 			}
 			if e.Description != "" {
 				model["description"] = e.Description
+			}
+			if e.Reasoning {
+				model["reasoning"] = true
 			}
 			models = append(models, model)
 		}
