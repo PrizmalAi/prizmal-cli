@@ -398,6 +398,26 @@ func main() {
 		fmt.Fprintf(os.Stderr, "%serror: %v%s\n", launcher.AnsiRed, err, launcher.AnsiReset)
 		os.Exit(1)
 	}
+
+	// Cobra prints the version from the root command's Version field and
+	// returns before RunE runs, so the half of the answer that needs the
+	// Switch is written here, after the line the script reads.
+	if versionRequested(root) {
+		reportVersionNotice(root)
+	}
+}
+
+// versionRequested reports whether this run printed the version line. It reads
+// the flags' values, not whether they were set: --version=false is a launch
+// that asked for no version line, and --help=false leaves the version line
+// printed. Cobra prints help instead of the version when both are true.
+func versionRequested(root *cobra.Command) bool {
+	version, err := root.Flags().GetBool("version")
+	if err != nil || !version {
+		return false
+	}
+	help, err := root.Flags().GetBool("help")
+	return err != nil || !help
 }
 
 // configKeySource names the place the selected profile's key came from, so the

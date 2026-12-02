@@ -152,17 +152,53 @@ var goBinDir = func() (string, error) {
 // and for at most maxCheckDelay. Every failure answers None: the check never blocks or
 // fails a launch.
 func RunCheck(now time.Time, inst Install, sw Switch) Outcome {
-	if underTest() && baseURL("") == "" && switchBase(sw.BaseURL) == "" {
-		// A test run reaches a stub host or nothing, never a real one. It has
-		// a host when it names a release host, or a Switch on this machine.
+	if !testHost(sw) {
 		return Outcome{}
 	}
 	return runCheck(now, inst, defaultState(), LatestFor(inst, sw), maxCheckDelay)
 }
 
+// Query answers an explicit version question: is this build current? It asks
+// every time, because the asker is asking now and yesterday's cached answer is
+// not this one, and it neither reads nor writes the launch's record, so a
+// release the operator put off at a launch is still reported here and no
+// snooze is recorded. Its wait is bounded the way the launch check's is, and
+// every failure answers None.
+func Query(now time.Time, inst Install, sw Switch) Outcome {
+	if !testHost(sw) || Disabled() || inst.Method == Unknown || inst.Version == "" {
+		return Outcome{}
+	}
+	return query(now, inst, LatestFor(inst, sw), maxCheckDelay)
+}
+
+// query asks latest once and turns its answer into an outcome that knows
+// nothing of a snooze, so no cached decision can suppress what it found.
+func query(now time.Time, inst Install, latest func() (string, error), deadline time.Duration) Outcome {
+	return within(deadline, func() Outcome {
+		tag, err := latest()
+		if err != nil || !ValidTag(tag) {
+			return Outcome{}
+		}
+		return decide(now, inst, cached{Latest: tag})
+	})
+}
+
+// testHost reports whether this process may dial. A test run reaches a stub
+// host or nothing, never a real one: it has a host when it names a release
+// host, or a Switch on this machine.
+func testHost(sw Switch) bool {
+	return !underTest() || baseURL("") != "" || switchBase(sw.BaseURL) != ""
+}
+
 func runCheck(now time.Time, inst Install, state stateStore, latest func() (string, error), deadline time.Duration) Outcome {
+	return within(deadline, func() Outcome { return check(now, inst, state, latest) })
+}
+
+// within runs work and answers None when it outlasts deadline, so neither
+// check can hold a command longer than the wait it budgets.
+func within(deadline time.Duration, work func() Outcome) Outcome {
 	done := make(chan Outcome, 1)
-	go func() { done <- check(now, inst, state, latest) }()
+	go func() { done <- work() }()
 	select {
 	case o := <-done:
 		return o

@@ -57,6 +57,8 @@ On first run, `prizmal` offers two ways to sign in: approve this machine in your
 
 Before a launch, `prizmal` checks once a day for a newer release. It asks the Switch you use which release your account may be offered, and sends your switch key or device token when it holds one. In a terminal, a menu offers to upgrade through the tool that installed it, Homebrew or `go install`. From a script, or with `--yes`, `prizmal` prints a warning and continues. A copy built from source or unpacked from an archive prints a warning, then a menu to continue or exit.
 
+`prizmal --version` answers the other half of the question. The version line stays exactly as it is, and when the Switch offers a newer release the command adds a notice on stderr that names the release and how to get it. It asks every time, because it answers a question asked now, runs no menu, and leaves the launch's record alone. The same two switches turn it off.
+
 To turn the check off, set `"check_updates": false` in `~/.prizmal/config.json`, or export `PRIZMAL_NO_UPDATE_CHECK=1`.
 
 ## Harness arguments
@@ -428,7 +430,7 @@ go build ./cmd/prizmal
 go test ./...
 ```
 
-`prizmal --version` reports where the binary came from: the git tag on a release build (stamped by goreleaser), the pseudo-version of a `go install …@version` build, or the short commit id of a build from a git checkout.
+`prizmal --version` reports where the binary came from: the git tag on a release build (stamped by goreleaser), the pseudo-version of a `go install …@version` build, or the short commit id of a build from a git checkout. It then asks the Switch which release your account may be offered, and says on stderr when that release is newer, so asking for the version also answers whether the binary is current.
 
 ## License
 
