@@ -389,6 +389,18 @@ var updateBaselineCases = func() []baselineCase {
 		{name: "update-offer-escape-100x30", cols: 100, rows: 30, args: launch,
 			update: &updateScenario{install: "homebrew", latest: latest},
 			steps:  []baselineStep{{waitFor: "Upgrade now"}, {key: "Escape", waitFor: "[prizmal exited"}}},
+		// `prizmal --version` carries the same notice, after the version
+		// line on stdout, for the archive install that downloads its release
+		// and the homebrew one that upgrades itself.
+		{name: "version-current-100x30", cols: 100, rows: 30, args: []string{"--version"},
+			update: &updateScenario{install: "archive", latest: "v0.1.2"},
+			steps:  []baselineStep{stepPrizmalExit}},
+		{name: "version-newer-archive-100x30", cols: 100, rows: 30, args: []string{"--version"},
+			update: &updateScenario{install: "archive", latest: latest},
+			steps:  []baselineStep{stepPrizmalExit}},
+		{name: "version-newer-homebrew-100x30", cols: 100, rows: 30, args: []string{"--version"},
+			update: &updateScenario{install: "homebrew", latest: latest},
+			steps:  []baselineStep{stepPrizmalExit}},
 		warn("update-warning-archive-100x30", "archive"),
 		warn("update-warning-source-100x30", "source"),
 		{name: "update-warning-continue-100x30", cols: 100, rows: 30, args: launch,

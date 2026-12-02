@@ -199,10 +199,88 @@ func TestConfigTurnsTheCheckOff(t *testing.T) {
 	}
 }
 
-// Everything that is not a launch stays silent and offline: --list and a bare
-// prizmal print for a person or a pipe, and the device subcommands feed another
-// program whose stdout must hold only what it asked for.
-func TestOnlyALaunchChecksForUpdates(t *testing.T) {
+// --version answers "what am I on, and is it current", so it is the one query
+// besides a launch that asks. Its stdout stays the line scripts parse, and the
+// notice goes to stderr.
+func TestVersionWarnsOnANewerRelease(t *testing.T) {
+	r := newUpdateRig(t, 200, "v0.2.0")
+	for _, flag := range []string{"--version", "-v"} {
+		code, stdout, stderr := r.run(nil, flag)
+		if code != 0 {
+			t.Fatalf("%s: exit %d\n%s", flag, code, stderr)
+		}
+		if stdout != "prizmal version 0.1.2\n" {
+			t.Errorf("%s: stdout = %q, want the version line alone", flag, stdout)
+		}
+		if !strings.Contains(stderr, warning) {
+			t.Errorf("%s: stderr lacks %q:\n%s", flag, warning, stderr)
+		}
+	}
+	if got := r.hits.Load(); got != 2 {
+		t.Errorf("release host got %d requests over two version asks, want one each", got)
+	}
+	if _, err := os.Stat(filepath.Join(r.home, ".prizmal", "update-check.json")); err == nil {
+		t.Error("a version ask recorded a check")
+	}
+}
+
+func TestVersionSaysNothingWhenCurrent(t *testing.T) {
+	r := newUpdateRig(t, 200, "v0.1.2")
+	code, stdout, stderr := r.run(nil, "--version")
+	if code != 0 || stdout != "prizmal version 0.1.2\n" || strings.Contains(stderr, "available") {
+		t.Fatalf("exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
+	}
+}
+
+// A config a launch refuses is no reason for a version ask to fail: the line
+// stands alone and the exit code stays zero.
+func TestVersionSurvivesAnUnreadableConfig(t *testing.T) {
+	r := newUpdateRig(t, 200, "v0.2.0")
+	if err := os.WriteFile(filepath.Join(r.home, ".prizmal", "config.json"), []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, stdout, stderr := r.run(nil, "--version")
+	if code != 0 || stdout != "prizmal version 0.1.2\n" || strings.Contains(stderr, "available") {
+		t.Fatalf("exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
+	}
+}
+
+// An answer that fails or never comes leaves --version exactly as it was, and
+// the ask still exits zero after the check's own delay.
+func TestVersionSurvivesAFailedReleaseHost(t *testing.T) {
+	for name, status := range map[string]int{"500": 500, "403": 403, "404": 404} {
+		r := newUpdateRig(t, status, "")
+		code, stdout, stderr := r.run(nil, "--version")
+		if code != 0 || stdout != "prizmal version 0.1.2\n" || strings.Contains(stderr, "available") {
+			t.Errorf("%s: exit %d, stdout %q, stderr:\n%s", name, code, stdout, stderr)
+		}
+	}
+	r := newUpdateRig(t, 200, "v0.2.0")
+	r.releases.Close()
+	code, stdout, stderr := r.run(nil, "--version")
+	if code != 0 || stdout != "prizmal version 0.1.2\n" || strings.Contains(stderr, "available") {
+		t.Errorf("unreachable: exit %d, stdout %q, stderr:\n%s", code, stdout, stderr)
+	}
+}
+
+func TestVersionHonorsTheSwitchOff(t *testing.T) {
+	r := newUpdateRig(t, 200, "v0.2.0")
+	_, _, stderr := r.run([]string{"PRIZMAL_NO_UPDATE_CHECK=1"}, "--version")
+	if strings.Contains(stderr, "available") || r.hits.Load() != 0 {
+		t.Errorf("the environment did not turn the check off: %d requests\n%s", r.hits.Load(), stderr)
+	}
+	r = newUpdateRig(t, 200, "v0.2.0")
+	r.writeConfig(map[string]any{"check_updates": false})
+	_, _, stderr = r.run(nil, "--version")
+	if strings.Contains(stderr, "available") || r.hits.Load() != 0 {
+		t.Errorf("check_updates false did not turn the check off: %d requests\n%s", r.hits.Load(), stderr)
+	}
+}
+
+// Everything else that is not a launch stays silent and offline: --list and a
+// bare prizmal print for a person or a pipe, and the device subcommands feed
+// another program whose stdout must hold only what it asked for.
+func TestQuietCommandsDoNotCheckForUpdates(t *testing.T) {
 	cases := map[string][]string{
 		"bare":          nil,
 		"--list":        {"--list"},
@@ -211,7 +289,8 @@ func TestOnlyALaunchChecksForUpdates(t *testing.T) {
 		"--restore":     {"--restore", "claude"},
 		"--persist":     {"--model", "smart", "--persist", "claude"},
 		"--help":        {"--help"},
-		"--version":     {"--version"},
+		// Help wins over the version line, so this run printed no version.
+		"help and version": {"--help", "--version"},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {

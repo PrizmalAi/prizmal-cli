@@ -1,0 +1,2 @@
+prizmal version 0.1.2
+[prizmal exited 0]

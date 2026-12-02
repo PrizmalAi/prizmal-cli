@@ -14,6 +14,7 @@ import (
 	"github.com/PrizmalAi/prizmal-cli/internal/envconfig"
 	launcher "github.com/PrizmalAi/prizmal-cli/internal/launcher"
 	"github.com/PrizmalAi/prizmal-cli/internal/update"
+	"github.com/spf13/cobra"
 	"golang.org/x/term"
 )
 
@@ -48,6 +49,55 @@ func checkForUpdate() error {
 		args:     os.Args[1:],
 	}
 	return ui.handle(o)
+}
+
+// reportVersionNotice answers the other half of `prizmal --version`: whether
+// the Switch offers this caller a newer release. The version line cobra
+// printed stays the whole of stdout, and the notice goes to stderr, where the
+// launch prompt writes. It runs no menu and records no snooze, so a script may
+// ask as often as it likes, and it never changes the exit code: a failed or
+// slow query leaves the run exactly as it was.
+func reportVersionNotice(cmd *cobra.Command) {
+	sw, ok := versionSwitch(cmd)
+	if !ok {
+		return
+	}
+	o := update.Query(time.Now(), update.Current(version), sw)
+	if o.Action == update.None {
+		return
+	}
+	ui := updateUI{out: os.Stderr}
+	ui.say("%sprizmal %s is available. You have %s.%s\n", launcher.AnsiYellow, o.Latest, o.Install.Version, launcher.AnsiReset)
+	if o.Action == update.Offer {
+		ui.say("%sUpgrade with: %s%s\n", launcher.AnsiYellow, strings.Join(o.Install.UpgradeCommand(o.Latest), " "), launcher.AnsiReset)
+		return
+	}
+	ui.say("%s%s%s\n", launcher.AnsiYellow, updateAdvice(o), launcher.AnsiReset)
+}
+
+// versionSwitch resolves the profile this run asks as, the way a launch does,
+// so a canary profile hears about the release its own credential is offered.
+// A selection or a URL a launch would refuse is no reason for a version ask to
+// fail, so a refusal leaves the notice off and the version line stands alone.
+func versionSwitch(cmd *cobra.Command) (update.Switch, bool) {
+	cfg, err := readConfig()
+	if err != nil {
+		return update.Switch{}, false
+	}
+	profileName, err := selectedProfile(cfg, profile, false)
+	if err != nil {
+		return update.Switch{}, false
+	}
+	envconfig.SetProfile(profileName)
+	envconfig.SetSealed(profileName != config.DefaultProfileName)
+	device.SetProfile(profileName)
+	if profileName != config.DefaultProfileName && cfg.Settings(profileName).BaseURL == "" {
+		return update.Switch{}, false
+	}
+	if err := checkBaseURLSources(cfg, profileName, cmd.Flags().Changed("url"), url); err != nil {
+		return update.Switch{}, false
+	}
+	return updateSwitch(), true
 }
 
 // updateSwitch is the Switch the check asks which release this install may be
