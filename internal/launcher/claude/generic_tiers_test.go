@@ -2,6 +2,7 @@ package claude
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/PrizmalAi/prizmal-cli/internal/internaltest"
@@ -91,5 +92,34 @@ func TestClaudePickerLabelsGenericRowsWithClaudeWords(t *testing.T) {
 		if o.Label != w.label || o.Model != w.model || o.BehavesAs != w.behavesAs {
 			t.Errorf("option %d = %+v, want %+v", i, o, w)
 		}
+	}
+}
+
+// A launch whose model is Claude Code's own tier word runs the tier's row:
+// Claude Code resolves the word through ANTHROPIC_DEFAULT_OPUS_MODEL, so the
+// settings, the --model flag and the variable all name the tier's alias.
+func TestLaunchingATierWordRunsTheTiersRow(t *testing.T) {
+	rows := genericRows(t)
+	settings, err := claudeSettingsJSON("opus", rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(settings, `"model":"frontier[1m]"`) {
+		t.Errorf("settings = %s, want the model spelled frontier[1m]", settings)
+	}
+	if args := (&Claude{}).args("opus", rows, "", nil); strings.Join(args, " ") != "--model frontier[1m]" {
+		t.Errorf("args = %v, want --model frontier[1m]", args)
+	}
+	if got := internaltest.EnvValue(claudeChildEnv("opus", rows), "ANTHROPIC_DEFAULT_OPUS_MODEL="); got != "frontier[1m]" {
+		t.Errorf("ANTHROPIC_DEFAULT_OPUS_MODEL = %q, want frontier[1m]", got)
+	}
+}
+
+// A tier word the tenant holds no config for keeps its spelling: no alias
+// routes it, and the unheld-tier variables resolve it to the launch model.
+func TestAnUnheldTierWordKeepsItsSpelling(t *testing.T) {
+	rows := genericRows(t)
+	if got := claudeLaunchModelName("sonnet", rows); got != "sonnet[1m]" {
+		t.Errorf("launch name = %q, want sonnet[1m]", got)
 	}
 }

@@ -545,11 +545,27 @@ func claudeRowModelName(row launch.ModelRow) string {
 // claudeLaunchModelName spells the launched model the way its own picker row
 // does, so the session model is one of the rows and runs with that row's
 // window. A model with no row is spelled from its name.
+//
+// A tier word resolves the way claudeEnvModelName resolves it: Claude Code
+// maps opus and its siblings onto ANTHROPIC_DEFAULT_OPUS_MODEL, so a launch
+// model that is the word runs as that variable's value whatever the word
+// itself is spelled. Spelling the launch as the tier's own row keeps the
+// settings, the --model flag and the variable on one name, so the picker
+// checks the tier's row and grows no second row for the word.
 func claudeLaunchModelName(model string, rows []launch.ModelRow) string {
 	bare := launch.ModelNameWithoutSuffix(claudeModelName(model))
 	for _, row := range rows {
 		if row.Model == bare {
 			return claudeRowModelName(row)
+		}
+	}
+	if tier, ok := claudecode.TierWord(launch.ModelNameWithoutSuffix(model)); ok {
+		if alias := claudeHeldTiers(rows)[tier]; alias != "" {
+			for _, row := range rows {
+				if row.Model == alias {
+					return claudeRowModelName(row)
+				}
+			}
 		}
 	}
 	return claudeModelName(model)

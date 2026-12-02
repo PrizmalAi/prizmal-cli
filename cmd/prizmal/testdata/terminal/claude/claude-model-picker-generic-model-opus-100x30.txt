@@ -12,18 +12,18 @@
 
 
 
+
 ▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔ ● high · /effort ▔
    Select model
    Switch between Claude models. Your pick becomes the default for new sessions. For
    other/previous model names, specify with --model.
 
      1. Default (recommended)  Use the default model (currently Opus)
-   ❯ 2. opus ✔                 Opus tier
-     3. Opus                   smart · Everyday coding
-     4. Sonnet                 smart · Everyday coding
-     5. Haiku                  quick · Quick answers
-   ↓ 6. default                Custom model (default[1m])
-      … +1 model
+   ❯ 2. Opus ✔                 smart · Everyday coding
+     3. Sonnet                 smart · Everyday coding
+     4. Haiku                  quick · Quick answers
+     5. default                Custom model (default[1m])
+     6. sample-model-a         Custom model (sample-model-a[1m])
 
    ● High effort (default) ←/→ to adjust
 
