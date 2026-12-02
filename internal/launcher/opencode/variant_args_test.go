@@ -54,3 +54,70 @@ func TestOpencodeModelArgsCarryTheVariant(t *testing.T) {
 		})
 	}
 }
+
+// A launch that hands OpenCode its TUI arguments carries no --model, whatever
+// the major: 2.x's TUI rejects the flag and exits with CliError/ShowHelp, and
+// a launch that falls open to 1.x runs a binary the version check accepted
+// but this launcher could not key. A genuine 1.x install never reaches a
+// launch: the version check stops it with the upgrade offer, so the 1.x row
+// here is the fallback path alone. A run keeps the flag on both majors, before the subcommand on 1.x,
+// where that is the one form the installed major accepts.
+func TestOpenCodeTUILaunchTakesNoModelFlag(t *testing.T) {
+	tuiArgs := []string{"--standalone", "--session", "ses_x", "--prompt", "hi"}
+	cases := []struct {
+		name  string
+		major openCodeMajor
+		args  []string
+		want  []string
+	}{
+		{
+			name:  "2.x TUI",
+			major: openCodeMajor2,
+			args:  tuiArgs,
+			want:  append([]string{"oc"}, tuiArgs...),
+		},
+		{
+			name:  "1.x TUI",
+			major: openCodeMajor1,
+			args:  tuiArgs,
+			want:  append([]string{"oc"}, tuiArgs...),
+		},
+		{
+			name:  "unknown major TUI falls open without the flag",
+			major: openCodeMajorUnknown,
+			args:  tuiArgs,
+			want:  append([]string{"oc"}, tuiArgs...),
+		},
+		{
+			name:  "2.x other subcommand",
+			major: openCodeMajor2,
+			args:  []string{"serve"},
+			want:  []string{"oc", "serve"},
+		},
+		{
+			name:  "1.x other subcommand",
+			major: openCodeMajor1,
+			args:  []string{"serve"},
+			want:  []string{"oc", "serve"},
+		},
+		{
+			name:  "1.x run keeps the flag before the subcommand",
+			major: openCodeMajor1,
+			args:  []string{"run", "hi"},
+			want:  []string{"oc", "--model", "prizmal/m", "run", "hi"},
+		},
+		{
+			name:  "unknown major run keeps the flag before the subcommand",
+			major: openCodeMajorUnknown,
+			args:  []string{"run", "hi"},
+			want:  []string{"oc", "--model", "prizmal/m", "run", "hi"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := opencodeModelArgs(tc.major, "oc", "prizmal/m", tc.args); !slices.Equal(got, tc.want) {
+				t.Errorf("opencodeModelArgs = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -172,10 +172,9 @@ func (o *OpenCode) Run(model string, models []launch.LaunchModel, args []string)
 	cmd.Stderr = os.Stderr
 	cmd.Env = o.childEnv(model, models)
 	// Select the Prizmal model on launch so opencode doesn't fall back to its
-	// own default (e.g. Claude Sonnet). The inline config registers the
-	// provider + model, but opencode 1.x picks its own default model unless
-	// --model is passed on the CLI. 2.x reads the config's model and only
-	// accepts --model on the run subcommand, after it.
+	// own default (e.g. Claude Sonnet). 2.x's TUI reads the config's model and
+	// rejects --model outside the run subcommand, so opencodeModelArgs passes
+	// the flag to a run only, in the position that major declares.
 	if model != "" {
 		cmd.Args = opencodeModelArgs(major, opencodePath, "prizmal/"+model, args)
 	}
@@ -183,17 +182,23 @@ func (o *OpenCode) Run(model string, models []launch.LaunchModel, args []string)
 }
 
 // opencodeModelArgs places the model flag where the running major accepts it.
-// 1.x takes --model before the subcommand and needs it even though the inline
-// config names a model. 2.x rejects the flag there ("Unrecognized flag:
-// --model in command opencode") and reads the config's model instead, so the
-// flag is passed only to the run subcommand, where 2.x declares it.
+// A launch that hands OpenCode its TUI arguments, or any subcommand other than
+// run, takes no --model on any major: 2.x's TUI rejects the flag and exits
+// with CliError/ShowHelp, and a launch that falls open to 1.x runs a binary
+// the version check accepted but this launcher could not key, never a 1.x
+// install, which the floor refuses. The inline config names the model the
+// TUI runs.
+//
+// A run keeps the flag on both majors, where each declares it: 1.x before the
+// subcommand, 2.x after it. The 1.x row is the fallback path alone, because
+// the version check stops a 1.x install that reports its version.
 func opencodeModelArgs(major openCodeMajor, path, model string, args []string) []string {
-	if major != openCodeMajor2 {
-		return append([]string{path, "--model", model}, args...)
-	}
 	i := opencodeSubcommandIndex(args)
 	if i < 0 || args[i] != "run" {
 		return append([]string{path}, args...)
+	}
+	if major != openCodeMajor2 {
+		return append([]string{path, "--model", model}, args...)
 	}
 	out := append([]string{path}, args[:i+1]...)
 	rest, variant := takeVariant(args[i+1:])
