@@ -8,6 +8,7 @@
 |---|---|
 | Provider, endpoint, key, models, selected model | the inline config in `OPENCODE_CONFIG_CONTENT` |
 | Web search | `OPENCODE_CONFIG_DIR`, set to `~/.cache/prizmal/opencode`: a `plugin/` module on OpenCode 2.x, a `tool/` module on 1.x |
+| Model catalog | `OPENCODE_MODELS_PATH`, an empty catalog in the same directory, so the launch's models are the only ones OpenCode offers |
 
 The inline config declares the `prizmal` provider (`@ai-sdk/openai-compatible`), its endpoint, an `apiKey`, the model list, and `"model": "prizmal/<your-model>"`. The provider's `options.headers` carries the CLI's version as `x-prizmal-client-version` on every request, so the Switch can tell which CLI build a request came from. Without the CLI, nothing sends the header, and the Switch counts that as an unknown version. It also turns off OpenCode's built-in websearch tool, which posts to OpenCode's own hosted backends rather than the Switch.
 
@@ -30,6 +31,8 @@ OpenCode talks chat completions to the Switch by default. `prizmal --api respons
 ## Model
 
 `prizmal opencode` takes the model from `--model`, from the default an earlier `--pick` or the picker's `ctrl+s` saved, or from the picker. `prizmal opencode run` runs one message and exits, and a launch on a pipe has no terminal, so neither opens the picker: with no model named they stop with an error that lists the names `prizmal --list` prints.
+
+A launch also pins OpenCode's model catalog to an empty one, in `$OPENCODE_MODELS_PATH`. OpenCode's TUI reads the model from the inline config only once the prizmal provider is registered, and it submits a startup prompt as soon as its model list holds anything. OpenCode's own catalog would fill that list first, with its free models or with a provider whose key is in the environment, and the prompt would run there instead of on the Switch. With the catalog empty, the launch's own models are the only ones to pick, and the prompt waits for the Switch model.
 
 ## Device login
 
@@ -79,9 +82,13 @@ opencode
 A config file holds the key in plain text. To keep it off disk, export the whole config for one launch instead, and substitute your key with `$PRIZMAL_SWITCH_KEY` in the shell:
 
 ```bash
+printf '{}\n' > "$HOME/.cache/prizmal/opencode/models-dev.json"
 export PRIZMAL_SWITCH_KEY=sk-...
+OPENCODE_MODELS_PATH="$HOME/.cache/prizmal/opencode/models-dev.json" \
 OPENCODE_CONFIG_CONTENT="$(jq -c --arg k "$PRIZMAL_SWITCH_KEY" '.provider.prizmal.options.apiKey = $k' opencode.json)" opencode
 ```
+
+`OPENCODE_MODELS_PATH` is the part that keeps the TUI from running its first prompt on another provider's model, which OpenCode's own catalog would otherwise offer before the prizmal provider loads.
 
 `prizmal opencode` sets this up for the session. It also gives a model the Switch reports with `reasoning: true` the efforts `low`, `medium`, `high` and `max`, as variants that set `reasoningEffort`. For such a model, a manual entry adds `"reasoning": true` and this map:
 

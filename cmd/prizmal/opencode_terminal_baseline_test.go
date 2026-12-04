@@ -6,6 +6,9 @@ import (
 	"path/filepath"
 	"regexp"
 	"testing"
+	"time"
+
+	"github.com/PrizmalAi/prizmal-cli/internal/stubserver"
 )
 
 var (
@@ -29,6 +32,16 @@ var opencodeBaselineHarness = baselineHarness{
 // release is out, and the models.dev catalog, whose free models fill the
 // picker. The cases switch off the first and point the second at an empty
 // catalog, so the picker lists the launch's models alone.
+//
+// The other-providers cases point the second at a catalog holding OpenCode's
+// free provider and a second provider whose key the environment carries. A
+// launch pins its own empty catalog over the one the environment names, so the
+// only models it can offer come from its inline config: without the pin,
+// OpenCode's TUI submits a startup --prompt as soon as that catalog fills its
+// model list, which happens before the prizmal provider registers, and the
+// prompt runs on another provider's model. The picker case shows the launch's
+// models alone, and the prompt case proves the first prompt reached the stub
+// switch on the launch's model.
 func opencodeBaselineCases(t *testing.T) []baselineCase {
 	t.Helper()
 	catalog, err := filepath.Abs(filepath.Join(opencodeBaselineDir, "models-dev-empty.json"))
@@ -36,6 +49,16 @@ func opencodeBaselineCases(t *testing.T) []baselineCase {
 		t.Fatal(err)
 	}
 	env := []string{"OPENCODE_DISABLE_AUTOUPDATE=1", "OPENCODE_MODELS_PATH=" + catalog}
+	otherCatalog, err := filepath.Abs(filepath.Join(opencodeBaselineDir, "models-dev-other-providers.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := &stubserver.Recorder{}
+	otherEnv := []string{
+		"OPENCODE_DISABLE_AUTOUPDATE=1",
+		"OPENCODE_MODELS_PATH=" + otherCatalog,
+		"THIRDPARTY_API_KEY=sk-invented",
+	}
 	return []baselineCase{
 		{
 			name: "opencode-startup-m-smart-100x30", cols: 100, rows: 30,
@@ -46,6 +69,28 @@ func opencodeBaselineCases(t *testing.T) []baselineCase {
 			name: "opencode-model-picker-m-smart-100x30", cols: 100, rows: 30,
 			args: []string{"-m", "smart", "opencode", "--standalone"}, harness: "opencode", env: env,
 			steps: []baselineStep{stepOpencodePrompt, stepOpencodeOpenModels, stepOpencodeModels},
+		},
+		{
+			name: "opencode-model-picker-other-providers-m-smart-100x30", cols: 100, rows: 30,
+			args: []string{"-m", "smart", "opencode", "--standalone"}, harness: "opencode", env: otherEnv,
+			steps: []baselineStep{stepOpencodePrompt, stepOpencodeOpenModels, stepOpencodeModels},
+		},
+		{
+			name: "opencode-first-prompt-other-providers", cols: 100, rows: 30,
+			args: []string{"-m", "smart", "opencode", "--standalone", "--prompt", "hi"}, harness: "opencode", env: otherEnv,
+			recorder: recorder,
+			steps:    []baselineStep{{waitFor: stubserver.Reply, pause: time.Second}},
+			assert: func(t *testing.T, home, project string) {
+				calls := recorder.ModelCalls()
+				if len(calls) == 0 {
+					t.Fatalf("the stub switch received no inference request")
+				}
+				for _, call := range calls {
+					if call.Model != "smart" {
+						t.Errorf("the first prompt ran on model %q, want smart", call.Model)
+					}
+				}
+			},
 		},
 		{
 			name: "opencode-run-m-smart-100x30", cols: 100, rows: 30,
