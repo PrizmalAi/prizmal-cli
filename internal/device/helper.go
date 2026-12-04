@@ -2,6 +2,7 @@ package device
 
 import (
 	"errors"
+	"sync"
 	"time"
 )
 
@@ -41,9 +42,13 @@ const MaxHelperOutput = 16384
 // Load may be nil, in which case the file in Dir is read; tests inject a load
 // to keep a cache in memory, and a caller with a forcing rule (the relay's
 // refresh after a 401) passes its own.
+//
+// Sleep waits out the Switch's refresh throttle, time.Sleep when nil; tests
+// inject one so the wait costs nothing.
 type TokenCache struct {
-	Dir  string
-	Load func() *CachedToken
+	Dir   string
+	Load  func() *CachedToken
+	Sleep func(time.Duration)
 }
 
 // load answers the cached token, or nil when there is none.
@@ -57,6 +62,20 @@ func (c TokenCache) load() *CachedToken {
 	}
 	return ct
 }
+
+// sleep waits for d, with time.Sleep unless a test injected its own.
+func (c TokenCache) sleep(d time.Duration) {
+	if c.Sleep != nil {
+		c.Sleep(d)
+		return
+	}
+	time.Sleep(d)
+}
+
+// rateLimitWait is how long the helper waits after a 429 before it reads the
+// cache again: the refresh that drew the 429 belongs to another process, which
+// writes its token within moments. The login loop waits the same second.
+const rateLimitWait = time.Second
 
 // save writes a refreshed token into the cache directory.
 func (c TokenCache) save(ct *CachedToken) error { return ct.saveTo(c.Dir) }
@@ -75,6 +94,11 @@ func (c TokenCache) save(ct *CachedToken) error { return ct.saveTo(c.Dir) }
 // has not expired: that token is still a credential, so it is printed. A
 // verdict (revoked, reauth required, not authorized, not enrolled) is returned
 // even with an unexpired cache.
+//
+// A 429 means another process refreshed within the last 30 seconds, and that
+// process writes its token to the cache. The helper waits once, reads the
+// cache again and prints that token, so a launch that loses the race does not
+// fail.
 func HelperToken(client *Client, key *Key, now time.Time, cache TokenCache) (string, *CachedToken, error) {
 	// The fast path touches neither the network nor the lock: a token with
 	// most of its life left is what the helper is for.
@@ -93,7 +117,10 @@ func HelperToken(client *Client, key *Key, now time.Time, cache TokenCache) (str
 		// without it rather than refusing a credential the caller can use.
 		unlock = func() {}
 	}
-	defer unlock()
+	// The 429 path releases the lock before its wait, so a helper queued
+	// behind this one is not held for the wait too.
+	release := sync.OnceFunc(unlock)
+	defer release()
 
 	// A helper that held the lock before this one may have refreshed while
 	// this one waited, so the cache is read again under the lock.
@@ -121,13 +148,27 @@ func HelperToken(client *Client, key *Key, now time.Time, cache TokenCache) (str
 		return "", cached, err
 	}
 
+	// The throttle answered because another process refreshed first. Its
+	// token lands in the cache, so one wait and one read find it. A second
+	// refresh would draw the same 429.
+	var waited time.Duration
+	if errors.Is(err, ErrRateLimited) {
+		release()
+		cache.sleep(rateLimitWait)
+		waited = rateLimitWait
+		if written := cache.load(); reusable(written, now.Add(waited)) {
+			return written.Token, written, nil
+		}
+	}
+
 	// Every other failure says nothing about the credential. A cached token
 	// that will still be valid after a refresh attempt is a credential, so the
 	// helper prints it instead of failing the session that asked. The attempt
 	// itself took time, and so did waiting for the lock when another helper held
 	// it, so the token must outlive both waits: a token with seconds left at
-	// entry died while the Switch was timing out.
-	if unexpiredFor(cached, now, 2*refreshTimeout) {
+	// entry died while the Switch was timing out. The throttle's wait counts
+	// too.
+	if unexpiredFor(cached, now, 2*refreshTimeout+waited) {
 		return cached.Token, cached, nil
 	}
 	return "", cached, err

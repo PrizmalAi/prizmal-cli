@@ -377,8 +377,11 @@ func TestHelper429FallsBackToUnexpiredCache(t *testing.T) {
 	defer srv.Close()
 
 	key, _ := GenerateKey()
-	got, _, err := HelperToken(NewClient(srv.URL), key, now,
-		TokenCache{Dir: t.TempDir(), Load: func() *CachedToken { return cached }})
+	got, _, err := HelperToken(NewClient(srv.URL), key, now, TokenCache{
+		Dir:   t.TempDir(),
+		Load:  func() *CachedToken { return cached },
+		Sleep: func(time.Duration) {},
+	})
 	if err != nil {
 		t.Fatalf("HelperToken: %v", err)
 	}
@@ -498,5 +501,85 @@ func TestHelperRefreshesWhenTheCacheCannotBeLocked(t *testing.T) {
 	}
 	if got != "pz-d-dt-minted" {
 		t.Fatalf("token = %q, want the token the device key minted", got)
+	}
+}
+
+// TestHelper429ReadsTheTokenAParallelRefreshWrote covers a launch that loses
+// the refresh race: another process refreshed first, so the Switch answers 429,
+// and the token that process wrote lands in the cache after this helper read
+// it. The helper waits once and reads the cache again rather than failing the
+// launch.
+func TestHelper429ReadsTheTokenAParallelRefreshWrote(t *testing.T) {
+	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
+	// Expired, so neither the reuse path nor the fallback can print it.
+	stale := &CachedToken{Token: "pz-d-dt-stale", Expiry: now.Add(-time.Minute)}
+	fresh := &CachedToken{Token: "pz-d-dt-parallel", Expiry: now.Add(10 * time.Minute)}
+
+	var refreshes atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		refreshes.Add(1)
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"code":"CONFLICT"}}`))
+	}))
+	defer srv.Close()
+
+	// The parallel refresher writes its token while this helper sleeps out
+	// the throttle, after both of its reads before the refresh.
+	var current atomic.Pointer[CachedToken]
+	current.Store(stale)
+	var slept []time.Duration
+	cache := TokenCache{
+		Dir:  t.TempDir(),
+		Load: func() *CachedToken { return current.Load() },
+		Sleep: func(d time.Duration) {
+			slept = append(slept, d)
+			current.Store(fresh)
+		},
+	}
+
+	key, _ := GenerateKey()
+	got, ct, err := HelperToken(NewClient(srv.URL), key, now, cache)
+	if err != nil {
+		t.Fatalf("HelperToken: %v", err)
+	}
+	if got != fresh.Token || ct != fresh {
+		t.Fatalf("token = %q, want the token the parallel refresh wrote", got)
+	}
+	if n := refreshes.Load(); n != 1 {
+		t.Fatalf("refreshes = %d, want 1: the re-read must not spend another", n)
+	}
+	if len(slept) != 1 || slept[0] != time.Second {
+		t.Fatalf("slept %v, want one wait of a second", slept)
+	}
+}
+
+// TestHelper429FailsWhenNoParallelTokenArrives bounds the wait: one re-read,
+// then the throttle is the answer.
+func TestHelper429FailsWhenNoParallelTokenArrives(t *testing.T) {
+	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
+	stale := &CachedToken{Token: "pz-d-dt-stale", Expiry: now.Add(-time.Minute)}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusTooManyRequests)
+		_, _ = w.Write([]byte(`{"error":{"code":"CONFLICT"}}`))
+	}))
+	defer srv.Close()
+
+	waits := 0
+	cache := TokenCache{
+		Dir:   t.TempDir(),
+		Load:  func() *CachedToken { return stale },
+		Sleep: func(time.Duration) { waits++ },
+	}
+	key, _ := GenerateKey()
+	got, _, err := HelperToken(NewClient(srv.URL), key, now, cache)
+	if !errors.Is(err, ErrRateLimited) {
+		t.Fatalf("err = %v, want ErrRateLimited", err)
+	}
+	if got != "" {
+		t.Fatalf("token = %q, want nothing printed", got)
+	}
+	if waits != 1 {
+		t.Fatalf("waits = %d, want exactly one", waits)
 	}
 }
