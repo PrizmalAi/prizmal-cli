@@ -384,8 +384,27 @@ var claudeInheritedModelVars = []string{
 	"ANTHROPIC_AUTH_TOKEN",
 }
 
+// claudeInheritedCredentialVars are the Claude Code OAuth credentials the CLI
+// never passes on to the child.
+//
+// Claude Code picks its bearer token from the first source that is set:
+// ANTHROPIC_AUTH_TOKEN, then CLAUDE_CODE_OAUTH_TOKEN, then a token read through
+// CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR or CCR_OAUTH_TOKEN_FILE, then the
+// apiKeyHelper, then the claude.ai login. Each of
+// the three below outranks the helper a device launch adds, and Claude Code
+// warns at startup when one of them is set beside it. None of them can
+// authenticate to the Switch, which every launch targets, so they are dropped
+// from every launch, in device mode and with a switch key alike. A bare
+// claude run outside prizmal keeps them.
+var claudeInheritedCredentialVars = []string{
+	"CLAUDE_CODE_OAUTH_TOKEN",
+	"CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+	"CCR_OAUTH_TOKEN_FILE",
+}
+
 // claudeChildEnv builds Claude Code's environment explicitly: the inherited
-// environment with every model-selecting variable dropped, then the fixed
+// environment with every model-selecting variable and inherited
+// OAuth credential dropped, then the fixed
 // launch variables, then the model capability overrides for model and rows.
 //
 // The filter is what makes the inline settings JSON authoritative. The result
@@ -423,7 +442,7 @@ func claudeChildEnv(model string, rows []launch.ModelRow) []string {
 		fixed = append(fixed, "CLAUDE_CODE_SUBAGENT_MODEL="+claudeModelName(sub))
 	}
 
-	return launch.ChildEnv(claudeInheritedModelVars, fixed)
+	return launch.ChildEnv(slices.Concat(claudeInheritedModelVars, claudeInheritedCredentialVars), fixed)
 }
 
 // claudeUnheldTierDefaults points the tier words of a tier the tenant does not

@@ -1035,3 +1035,38 @@ func TestClaudeChildEnvLeavesAHeldTierToItsAlias(t *testing.T) {
 		t.Errorf("ANTHROPIC_DEFAULT_SONNET_MODEL = %q, want the launch model", got)
 	}
 }
+
+// TestClaudeChildEnvDropsCredentialsThatOutrankTheHelper pins that no inherited
+// Claude Code OAuth credential reaches the child, in device mode or with a
+// switch key. Claude Code reads these three before the apiKeyHelper and warns
+// at startup when one of them and the helper are both set; none of them can
+// authenticate to the Switch, which every launch targets.
+func TestClaudeChildEnvDropsCredentialsThatOutrankTheHelper(t *testing.T) {
+	names := []string{
+		"CLAUDE_CODE_OAUTH_TOKEN",
+		"CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR",
+		"CCR_OAUTH_TOKEN_FILE",
+	}
+	for _, device := range []bool{true, false} {
+		t.Run("device="+strconv.FormatBool(device), func(t *testing.T) {
+			resetAPIKey(t)
+			envconfig.SetAPIKey("sk-launch-key")
+			envconfig.SetDeviceMode(device)
+			t.Cleanup(func() {
+				envconfig.SetAPIKey("")
+				envconfig.SetDeviceMode(false)
+			})
+			for _, name := range names {
+				t.Setenv(name, "invented-oauth-value")
+			}
+
+			env := claudeChildEnv("", nil)
+
+			for _, name := range names {
+				if slices.ContainsFunc(env, func(kv string) bool { return strings.HasPrefix(kv, name+"=") }) {
+					t.Errorf("%s reached the child environment", name)
+				}
+			}
+		})
+	}
+}

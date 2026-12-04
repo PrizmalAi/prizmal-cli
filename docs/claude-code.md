@@ -29,6 +29,8 @@ Claude Code can refresh a device token during a session, so a `prizmal claude` l
 
 In device mode `ANTHROPIC_AUTH_TOKEN` is left unset, and a value exported in your shell is filtered out of the child environment. Claude Code treats that variable as a fixed credential it never refreshes and builds the bearer header from it before consulting the helper, so leaving it set would pin the session to the launch-time token.
 
+Every launch, in device mode or with a switch key, also filters `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR` and `CCR_OAUTH_TOKEN_FILE` out of the child environment. Claude Code reads each of them before the `apiKeyHelper` and warns at startup when one is set beside it, and none of them can sign in to the Switch. Without the CLI, unset them before you start `claude`.
+
 A launch inside the last day before the device's seven-day sign-in deadline prints the deadline before the model picker opens. Run `prizmal login --reapprove` to push the deadline back.
 
 A session that is still running when the deadline passes keeps working if a switch key is available: the helper prints that key (from `--api-key`, `$PRIZMAL_SWITCH_KEY` or the config file) in place of the device token, and warns on stderr. Without a switch key, requests fail with "Your apiKeyHelper script is failing". To go back to the device token, run `prizmal login` in any terminal. Claude Code runs the helper again within four minutes, and it prints the new token.
