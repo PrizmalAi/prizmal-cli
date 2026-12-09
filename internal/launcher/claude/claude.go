@@ -330,12 +330,17 @@ func (c *Claude) envVars() []string {
 		"DISABLE_ERROR_REPORTING=1",
 		"DISABLE_FEEDBACK_COMMAND=1",
 		"CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1",
-		// Claude Code enables tool search (tool definitions withheld from the
-		// system prompt, fetched on demand through tool_reference blocks) by
-		// default only when ANTHROPIC_BASE_URL names a first-party Anthropic
-		// host, so routing through the Switch silently turns it off and every
-		// request carries the full tool list. The Switch parses and forwards
-		// tool_reference blocks, so turn it back on explicitly.
+		// Tool search withholds tool definitions from the system prompt and
+		// fetches them on demand through tool_reference blocks, which the
+		// Switch parses and forwards. Since v2.1.304 Claude Code turns it on
+		// by default behind a custom ANTHROPIC_BASE_URL, and the setting still
+		// matters for three reasons. Since v2.1.305, a 400 or 422 from the
+		// gateway makes Claude Code retry without tool search, and the
+		// conversation then runs without it until it is compacted or cleared;
+		// "true" overrides that fallback, so one refused request does not
+		// cost every later turn the full tool list. Before v2.1.304, tool
+		// search is off behind a gateway unless this is set. And it pins the
+		// behavior if Claude Code's default changes again.
 		"ENABLE_TOOL_SEARCH=true",
 	)
 	if envconfig.DeviceMode() && !envconfig.RelayMode() {

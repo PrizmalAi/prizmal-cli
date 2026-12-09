@@ -69,7 +69,7 @@ The first two variables connect Claude Code to the Switch. The others match what
 | `ANTHROPIC_BASE_URL=` | The Switch URL. Leave off `/v1`, because Claude Code adds it. |
 | `ANTHROPIC_AUTH_TOKEN=` | Your switch key, sent as `Authorization: Bearer`. |
 | `ANTHROPIC_API_KEY=` | Empty, so an Anthropic key exported in your shell stays out of Switch requests. Keep your switch key out of this variable too, because Claude Code asks for approval before the first turn when it finds a key there. |
-| `ENABLE_TOOL_SEARCH=true` | Claude Code turns tool search off for any host other than Anthropic's. Without it, each request sends the full tool list. |
+| `ENABLE_TOOL_SEARCH=true` | Keeps tool search on, so a request carries a short tool list. Without it, Claude Code drops tool search for the rest of a conversation after the Switch refuses one request, and versions before 2.1.304 never turn it on behind the Switch. |
 | `ENABLE_CLAUDEAI_MCP_SERVERS=false` | Hides the startup warning about claude.ai connectors, which need a claude.ai login that this launch doesn't use. |
 | `CLAUDE_CODE_ATTRIBUTION_HEADER=0`, `DISABLE_ERROR_REPORTING=1`, `DISABLE_FEEDBACK_COMMAND=1`, `CLAUDE_CODE_DISABLE_FEEDBACK_SURVEY=1` | Turn off the attribution header, error reports to Anthropic, `/feedback`, and the feedback survey. |
 | `CLAUDE_CODE_MAX_CONTEXT_TOKENS=1000000` | The window Claude Code budgets. Without it a model name its catalogue lacks is 200k, and a resumed session resolves its window from the bare name in its transcript. [Auto-compaction](#auto-compaction) says why. |
