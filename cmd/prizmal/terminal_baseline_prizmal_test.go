@@ -327,6 +327,43 @@ var prizmalBaselineCases = []baselineCase{
 		args:  []string{"auth", "token"},
 		steps: []baselineStep{{waitFor: "run prizmal login"}},
 	},
+	// `auth status` on an approved device: the deadline line a script reads,
+	// with the deadline the seeded token cache holds. The Switch is reachable
+	// in the baseline and must stay untouched: the command makes no request.
+	{
+		name: "auth-status-approved-100x30", cols: 100, rows: 30,
+		args:      []string{"auth", "status"},
+		deviceKey: true,
+		setup: func(t *testing.T, home, _ string) {
+			t.Helper()
+			writeJSONFile(t, filepath.Join(home, ".prizmal", "token.json"), map[string]any{
+				"token": "pz-d-dt-baseline", "expiry": "2099-01-08T00:00:00Z", "reauth_by": "2099-01-08T00:00:00Z",
+			})
+		},
+		steps: []baselineStep{{waitFor: "[prizmal exited 0]"}},
+	},
+	// The same state as one JSON object, the shape the help text documents.
+	// (no baseline: seconds_remaining makes each capture differ)
+	// A deadline in the past: the line says when it expired, and the command
+	// exits 2.
+	{
+		name: "auth-status-expired-100x30", cols: 100, rows: 30,
+		args:      []string{"auth", "status"},
+		deviceKey: true,
+		setup: func(t *testing.T, home, _ string) {
+			t.Helper()
+			writeJSONFile(t, filepath.Join(home, ".prizmal", "token.json"), map[string]any{
+				"token": "pz-d-dt-baseline", "expiry": "2099-01-08T00:00:00Z", "reauth_by": "2020-01-01T00:00:00Z",
+			})
+		},
+		steps: []baselineStep{{waitFor: "[prizmal exited 2]"}},
+	},
+	// No device key at all: the command names the repair and exits 2.
+	{
+		name: "auth-status-no-key-100x30", cols: 100, rows: 30,
+		args:  []string{"auth", "status"},
+		steps: []baselineStep{{waitFor: "Run prizmal login to sign in"}},
+	},
 }
 
 // expiredSignInCase is a launch whose device sign-in expired, on a machine

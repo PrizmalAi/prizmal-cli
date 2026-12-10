@@ -155,6 +155,10 @@ func TestDeviceHelpNamesTheRepairs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	status, _, err := auth.Find([]string{"status"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	reapprove := login.Flags().Lookup("reapprove")
 	if reapprove == nil {
 		t.Fatal("login does not register --reapprove")
@@ -166,8 +170,9 @@ func TestDeviceHelpNamesTheRepairs(t *testing.T) {
 		{"login short", login.Short, []string{"Sign in", "renew", "revoked"}},
 		{"login long", login.Long, []string{"renew", "revoked", "no browser"}},
 		{"--reapprove", reapprove.Usage, []string{"browser"}},
-		{"auth long", auth.Long, []string{"prizmal login", "deadline"}},
+		{"auth long", auth.Long, []string{"prizmal login", "deadline", "auth status"}},
 		{"auth token long", token.Long, []string{"prizmal login", "$" + envconfig.KeyEnvVar, "CI"}},
+		{"auth status long", status.Long, []string{"no network", "browser", "approved_until", "exits 0"}},
 	}
 	for _, c := range checks {
 		for _, want := range c.want {

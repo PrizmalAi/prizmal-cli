@@ -598,8 +598,9 @@ URL it prints has to be confirmed there.`,
 		Long: `Device credential helpers.
 
 prizmal login shows the sign-in status and its deadline: it reports a device that
-is still approved, and re-approves one that is not. auth token prints one device
-token for a harness to read, and you do not run it by hand.`,
+is still approved, and re-approves one that is not. auth status prints the
+deadline without contacting the Switch. auth token prints one device token for a
+harness to read, and you do not run it by hand.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
@@ -626,7 +627,7 @@ $` + envconfig.KeyEnvVar + ` instead.`,
 	}
 	token.Flags().String("url", "", "Switch URL (default "+envconfig.DefaultURL+")")
 	token.Flags().String("api-key", "", "provider API key (or $"+envconfig.KeyEnvVar+")")
-	auth.AddCommand(token)
+	auth.AddCommand(token, authStatusCommand())
 
 	return []*cobra.Command{login, auth}
 }

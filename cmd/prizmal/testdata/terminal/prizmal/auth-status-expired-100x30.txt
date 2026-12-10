@@ -1,0 +1,3 @@
+This device's sign-in expired at 2020-01-01T00:00:00Z.
+Run prizmal login --reapprove to re-approve it.
+[prizmal exited 2]
