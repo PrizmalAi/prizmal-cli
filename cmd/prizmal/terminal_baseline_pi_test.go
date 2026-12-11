@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,6 +65,17 @@ func piBaselineCases(t *testing.T) []baselineCase {
 			args: []string{"-m", "smart", "pi"}, harness: "pi",
 			catalog: piBaselineCatalog, setup: seedPiHandwrittenModel,
 			env: env, standIns: standIns,
+			steps: []baselineStep{stepPiStartup, stepPiOpenModels, stepPiModels},
+		},
+		{
+			// The operator's own scope names another provider's model. The
+			// scoped tab lists the tenant's catalog and nothing else.
+			name: "pi-model-picker-scoped-m-smart-100x30", cols: 100, rows: 30,
+			args: []string{"-m", "smart", "pi"}, harness: "pi",
+			catalog: piBaselineCatalog, setup: seedPiOperatorScope,
+			// A key for the operator's provider, so Pi counts it as configured
+			// and resolves the operator's scope against it.
+			env: append(slices.Clone(env), "OPERATOR_KEY=operator-fake-key"), standIns: standIns,
 			steps: []baselineStep{stepPiStartup, stepPiOpenModels, stepPiModels},
 		},
 	}
@@ -144,8 +156,9 @@ func TestPiBaselineVersionRewrite(t *testing.T) {
 }
 
 // piSwitchCaseUserModels and piSwitchCaseUserSettings are the operator's own
-// configuration in TestPiModelSwitchInsideALaunchLeavesTheUserConfig: another
-// provider, a default of their own, and a scope that does not name prizmal.
+// configuration in TestPiModelSwitchInsideALaunchLeavesTheUserConfig and the
+// scoped picker screen: another provider, a default of their own, and a scope
+// that does not name prizmal.
 const (
 	piSwitchCaseUserModels = `{
   "providers": {
@@ -158,8 +171,24 @@ const (
   }
 }
 `
-	piSwitchCaseUserSettings = "{\n  \"theme\": \"dark\",\n  \"defaultProvider\": \"openrouter\",\n  \"defaultModel\": \"zeta\",\n  \"enabledModels\": [\"prizmal/*\", \"openrouter/zeta\"]\n}\n"
+	piSwitchCaseUserSettings = "{\n  \"theme\": \"dark\",\n  \"defaultProvider\": \"openrouter\",\n  \"defaultModel\": \"zeta\",\n  \"enabledModels\": [\"openrouter/zeta\"]\n}\n"
 )
+
+// seedPiOperatorScope writes the operator's own models.json and settings.json,
+// whose scope names another provider's model and no prizmal one.
+func seedPiOperatorScope(t *testing.T, home, _ string) {
+	t.Helper()
+	agentDir := filepath.Join(home, ".pi", "agent")
+	if err := os.MkdirAll(agentDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agentDir, "models.json"), []byte(piSwitchCaseUserModels), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(agentDir, "settings.json"), []byte(piSwitchCaseUserSettings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
 
 // TestPiModelSwitchInsideALaunchLeavesTheUserConfig drives Pi's own /model
 // switch inside a launch, which is the one write-back the CLI cannot prevent by
@@ -168,19 +197,6 @@ const (
 // defaultProvider, defaultModel and enabledModels come out of the session
 // exactly as they went in.
 func TestPiModelSwitchInsideALaunchLeavesTheUserConfig(t *testing.T) {
-	seed := func(t *testing.T, home, _ string) {
-		t.Helper()
-		agentDir := filepath.Join(home, ".pi", "agent")
-		if err := os.MkdirAll(agentDir, 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(agentDir, "models.json"), []byte(piSwitchCaseUserModels), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(agentDir, "settings.json"), []byte(piSwitchCaseUserSettings), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 	assert := func(t *testing.T, home, _ string) {
 		t.Helper()
 		agentDir := filepath.Join(home, ".pi", "agent")
@@ -232,7 +248,7 @@ func TestPiModelSwitchInsideALaunchLeavesTheUserConfig(t *testing.T) {
 	cases := []baselineCase{{
 		name: "pi-model-switch-leaves-the-user-config", cols: 100, rows: 30,
 		args: []string{"-m", "smart", "pi"}, harness: "pi",
-		catalog: piBaselineCatalog, setup: seed,
+		catalog: piBaselineCatalog, setup: seedPiOperatorScope,
 		env: []string{"PI_OFFLINE=1"}, standIns: []string{"fd", "rg"},
 		steps: []baselineStep{
 			stepPiStartup,

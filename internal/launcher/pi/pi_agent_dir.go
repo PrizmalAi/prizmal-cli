@@ -194,6 +194,11 @@ func copyPiModels(overlayDir, userDir string) error {
 // Pi persists a /model switch into this file, and the file is the launch's: the
 // user's settings.json keeps whatever default it had.
 //
+// The scope is the launch's too. Pi's scoped /model tab and Ctrl+P show exactly
+// the models enabledModels matches, so a scope the user keeps for their own
+// providers would hide the tenant's catalog. The copy names the prizmal
+// provider alone, whatever the user's file holds.
+//
 // A settings file that cannot be parsed is copied byte for byte and left for Pi
 // to report, the same as models.json.
 func copyPiSettings(overlayDir, userDir, model string) error {
@@ -212,6 +217,7 @@ func copyPiSettings(overlayDir, userDir, model string) error {
 		settings = make(map[string]any)
 	}
 	settings["defaultProvider"] = piProviderID
+	settings["enabledModels"] = []string{piScopePrefix + "*"}
 	if model != "" {
 		settings["defaultModel"] = model
 	}

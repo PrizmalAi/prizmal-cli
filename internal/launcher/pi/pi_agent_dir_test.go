@@ -396,3 +396,42 @@ func TestPiLaunchWithNoHomeReadsNoRelativePath(t *testing.T) {
 		t.Fatalf("the stale-entry warning spoke about a file in the working directory: %q", out.String())
 	}
 }
+
+// TestPiLaunchScopesThePickerToThePrizmalModels pins the launch's scope: Pi's
+// scoped /model tab and Ctrl+P show exactly what enabledModels matches, so the
+// launch's copy names the prizmal provider alone, whatever scope the user keeps
+// for their own sessions, and the user's file keeps its bytes.
+func TestPiLaunchScopesThePickerToThePrizmalModels(t *testing.T) {
+	for name, scope := range map[string]string{
+		"another provider":     `["openrouter/zeta","anthropic/*"]`,
+		"prizmal among others": `["prizmal/flash","openrouter/zeta"]`,
+		"empty":                `[]`,
+		"absent":               ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			launchtest.WithDeviceMode(t)
+			home := internaltest.SandboxedHome(t)
+			seed := `{"theme":"dark","defaultProvider":"openrouter","defaultModel":"zeta"}`
+			if scope != "" {
+				seed = `{"theme":"dark","defaultProvider":"openrouter","defaultModel":"zeta","enabledModels":` + scope + `}`
+			}
+			settingsPath := filepath.Join(home, ".pi", "agent", piSettingsName)
+			internaltest.SandboxedSeed(t, home, filepath.Join(".pi", "agent", piSettingsName), seed)
+
+			l, err := piLaunchFor("probe-model", []launch.LaunchModel{{Name: "probe-model"}})
+			if err != nil {
+				t.Fatalf("piLaunchFor: %v", err)
+			}
+			t.Cleanup(l.clean)
+
+			copied := parseJSON(t, readFile(t, filepath.Join(l.agentDir, piSettingsName)))
+			got, _ := json.Marshal(copied["enabledModels"])
+			if want := `["prizmal/*"]`; string(got) != want {
+				t.Errorf("the launch's enabledModels = %s, want %s", got, want)
+			}
+			if after, err := os.ReadFile(settingsPath); err != nil || string(after) != seed {
+				t.Fatalf("the user's settings.json changed: %s (%v)", after, err)
+			}
+		})
+	}
+}
