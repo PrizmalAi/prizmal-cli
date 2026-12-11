@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/PrizmalAi/prizmal-cli/internal/internaltest"
 	"github.com/PrizmalAi/prizmal-cli/internal/stubserver"
 )
 
@@ -178,16 +179,8 @@ const (
 // whose scope names another provider's model and no prizmal one.
 func seedPiOperatorScope(t *testing.T, home, _ string) {
 	t.Helper()
-	agentDir := filepath.Join(home, ".pi", "agent")
-	if err := os.MkdirAll(agentDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "models.json"), []byte(piSwitchCaseUserModels), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(agentDir, "settings.json"), []byte(piSwitchCaseUserSettings), 0o600); err != nil {
-		t.Fatal(err)
-	}
+	internaltest.SandboxedSeed(t, home, filepath.Join(".pi", "agent", "models.json"), piSwitchCaseUserModels)
+	internaltest.SandboxedSeed(t, home, filepath.Join(".pi", "agent", "settings.json"), piSwitchCaseUserSettings)
 }
 
 // TestPiModelSwitchInsideALaunchLeavesTheUserConfig drives Pi's own /model
