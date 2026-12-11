@@ -1,0 +1,3 @@
+This machine has no approved device sign-in.
+Run prizmal login to sign in.
+[prizmal exited 2]

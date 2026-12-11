@@ -144,6 +144,8 @@ A device's sign-in can carry a deadline, which the Switch sets. A launch warns y
 
 `prizmal login` again re-approves the same device key, which renews an expired sign-in. While the device is still approved it says so with the deadline, prints no link and exits 0. To push the deadline back before then, run `prizmal login --reapprove`: it prints the approval link and waits until the deadline has moved, and the link still needs a browser to confirm it. A sign-in with no deadline has nothing to extend. A revoked device never works again; `prizmal login` then asks whether to back the key up to a timestamped file next to it, makes a new key, and approves that. With no terminal, it backs the key up without asking and prints where it went.
 
+`prizmal auth status` prints the deadline without contacting the Switch: it reads the local device key and token cache, sends no request and opens no browser, so a script may run it at any time without starting a re-approval. It exits 0 when the device is approved, 2 when the sign-in expired or the machine has no approved device sign-in, and 3 when it cannot read the state. `--json` prints one object with `state` (`approved`, `expired` or `not_signed_in`), `approved_until` as an RFC 3339 UTC time (null when the directory manages the sign-in), and `seconds_remaining`, negative once the deadline has passed.
+
 A device token is a bearer credential that expires after the lifetime the Switch reports, 10 minutes by default, and the Switch binds it to one tenant. The private key never leaves the machine. The next refresh stops once the device is revoked, the tenant is disabled, or the member is set inactive.
 
 Claude Code, Pi, Codex, OpenCode, Cline and Kilo Code can refresh a device token during a session, so all six run in device mode. Each does it through a mechanism its own docs describe, under [Supported integrations](#supported-integrations). Cline and Kilo Code always start the loopback relay, without `--relay`: Cline because its provider configuration takes a fixed key, Kilo Code so its inline config never holds a token that expires.
@@ -236,6 +238,7 @@ A `codex` launch gives Codex its own system prompt. It reads the prompt of the i
 | `prizmal login` | Sign in through your browser; re-run it to renew an expired sign-in or replace a revoked key |
 | `prizmal login --profile NAME` | Sign a named profile in, creating it; a new profile needs `--url` |
 | `prizmal login --reapprove` | Push the sign-in deadline back now; the printed link still needs a browser to confirm |
+| `prizmal auth status` | Print the sign-in deadline and state without contacting the Switch; `--json` for a script |
 | `prizmal auth token` | Print one device token on stdout (the Claude Code `apiKeyHelper`; internal) |
 | `prizmal profile list` | Print the profiles in the config file, the active one starred |
 | `prizmal profile use NAME` | Make NAME the profile a bare command runs |
