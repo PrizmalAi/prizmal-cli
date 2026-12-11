@@ -9,6 +9,7 @@
 | Endpoint, model list, window and output budget, headers | `$PRIZMAL_PI_PROVIDER`, one JSON object the launch's extension reads |
 | Credential | `$PRIZMAL_SWITCH_KEY`, which the provider config's `"apiKey": "$PRIZMAL_SWITCH_KEY"` refers to. A device login names no key and runs `prizmal auth token` instead |
 | Pi's own write-backs: a `/model` switch, a setting, a trust decision | the launch's agent directory, named by `$PI_CODING_AGENT_DIR` |
+| Default model, and the scope that `/model`'s scoped tab and `ctrl+p` use | the launch's copy of `settings.json`: `defaultProvider` is `prizmal`, `defaultModel` is the launched model, and `enabledModels` is `["prizmal/*"]` |
 
 The launch's provider exists for the life of the session, so there is no configuration file to leave behind. The one file a launch writes is the extension's own source, in a temporary directory that goes when Pi exits; the provider it registers comes from the environment.
 
@@ -19,6 +20,8 @@ A launch registers every model the Switch serves, not only the one it runs, beca
 ## What the launch keeps out of your config
 
 Pi writes to its agent directory on its own: a `/model` switch saved with `ctrl+s`, a `/settings` change, a `/trust` decision. A launch therefore runs Pi with `PI_CODING_AGENT_DIR` pointing at a directory of its own. Every entry of `~/.pi/agent` is linked into it — your `extensions/`, `skills/`, `prompts/`, `themes/`, `auth.json`, `models-store.json`, `trust.json`, `sessions/` — so they load and record exactly as they do from a bare `pi`. Credentials you stored with `pi` stay in your own `auth.json`, which the launch links and never writes. Only `settings.json` and `models.json` are copies, and they are the launch's: a `/model` switch inside a launch changes the session, not your files.
+
+The copy replaces your `enabledModels` with `["prizmal/*"]`, so the scoped tab lists the Switch's models and no other provider's, whatever scope you keep for a bare `pi`. The "all" tab still lists every provider Pi has configured. To get the same scope without `prizmal`, set `"enabledModels": ["prizmal/*"]` in the `settings.json` the session reads.
 
 Two consequences follow. A setting or a scope you change inside a launch goes with it, the same deal the launch already makes with its extension. And a `pi install` inside a launch is not kept, because packages live in `settings.json`. Run `pi install` in a bare `pi` when you mean to keep it.
 
