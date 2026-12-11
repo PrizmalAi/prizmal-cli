@@ -206,9 +206,9 @@ func TestPiModelSwitchInsideALaunchLeavesTheUserConfig(t *testing.T) {
 			}
 		}
 		// The switch itself happened, and the launch's transcript survived it:
-		// Pi writes the session into the user's sessions directory through the
-		// launch's link, and the transcript records a model change away from
-		// the one the launch started on.
+		// the launch points Pi's session directory at the user's, so the
+		// transcript lands there, and it records a model change away from the
+		// one the launch started on.
 		sessions, _ := filepath.Glob(filepath.Join(agentDir, "sessions", "*", "*.jsonl"))
 		if len(sessions) == 0 {
 			t.Fatal("the launch recorded no session")

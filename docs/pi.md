@@ -9,6 +9,7 @@
 | Endpoint, model list, window and output budget, headers | `$PRIZMAL_PI_PROVIDER`, one JSON object the launch's extension reads |
 | Credential | `$PRIZMAL_SWITCH_KEY`, which the provider config's `"apiKey": "$PRIZMAL_SWITCH_KEY"` refers to. A device login names no key and runs `prizmal auth token` instead |
 | Pi's own write-backs: a `/model` switch, a setting, a trust decision | the launch's agent directory, named by `$PI_CODING_AGENT_DIR` |
+| Session transcripts, and the path Pi records for them | your own `~/.pi/agent/sessions`, named by `$PI_CODING_AGENT_SESSION_DIR` |
 | Default model, and the scope that `/model`'s scoped tab and `ctrl+p` use | the launch's copy of `settings.json`: `defaultProvider` is `prizmal`, `defaultModel` is the launched model, and `enabledModels` is `["prizmal/*"]` |
 
 The launch's provider exists for the life of the session, so there is no configuration file to leave behind. The one file a launch writes is the extension's own source, in a temporary directory that goes when Pi exits; the provider it registers comes from the environment.
@@ -24,6 +25,14 @@ Pi writes to its agent directory on its own: a `/model` switch saved with `ctrl+
 The copy replaces your `enabledModels` with `["prizmal/*"]`, so the scoped tab lists the Switch's models and no other provider's, whatever scope you keep for a bare `pi`. The "all" tab still lists every provider Pi has configured. To get the same scope without `prizmal`, set `"enabledModels": ["prizmal/*"]` in the `settings.json` the session reads.
 
 Two consequences follow. A setting or a scope you change inside a launch goes with it, the same deal the launch already makes with its extension. And a `pi install` inside a launch is not kept, because packages live in `settings.json`. Run `pi install` in a bare `pi` when you mean to keep it.
+
+## Sessions and resume
+
+A session's transcript is the one thing a launch writes that has to outlive it, so the launch points Pi's session directory at the one a bare `pi` uses for the same working directory: `~/.pi/agent/sessions/<working directory>`, named by `$PI_CODING_AGENT_SESSION_DIR`. Pi records the transcript's absolute path, and whatever resumes the session hands that path back to a later launch, so it stays valid after the launch that wrote it exits. A transcript started through `prizmal` appears in a bare `pi`'s session picker beside the ones it wrote itself.
+
+A launch leaves the choice alone when you make one: `--session-dir`, `PI_CODING_AGENT_SESSION_DIR`, or a `sessionDir` in your `settings.json` is used as you set it.
+
+An earlier `prizmal` kept the session directory inside its own temporary directory, so the path it recorded stopped existing when the launch ended. A launch recognizes such a path, one whose launch directory is named `prizmal-pi-*`, in `--session` and `--fork`, and resolves it in your sessions directory, where the transcript sits under the same file name. The resume then opens the transcript instead of starting an empty session.
 
 ## `--persist`
 

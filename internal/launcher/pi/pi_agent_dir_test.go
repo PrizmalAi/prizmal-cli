@@ -65,13 +65,10 @@ func TestPiLaunchAgentDirLinksWhatTheUserKeeps(t *testing.T) {
 			t.Errorf("%s links to %q, want %q", name, target, want)
 		}
 	}
-	for _, name := range []string{"sessions", "trust.json", "models-store.json"} {
+	for _, name := range []string{"trust.json", "models-store.json"} {
 		if _, err := os.Lstat(filepath.Join(l.agentDir, name)); err != nil {
 			t.Errorf("%s missing from the launch's agent directory: %v", name, err)
 		}
-	}
-	if _, err := os.Stat(filepath.Join(userAgentDir, "sessions")); err != nil {
-		t.Errorf("the launch did not create the user's sessions directory: %v", err)
 	}
 }
 
@@ -433,5 +430,165 @@ func TestPiLaunchScopesThePickerToThePrizmalModels(t *testing.T) {
 				t.Fatalf("the user's settings.json changed: %s (%v)", after, err)
 			}
 		})
+	}
+}
+
+// TestPiLaunchGivesPiTheUsersSessionsDir pins where a launch's transcripts go:
+// the directory a bare pi writes for the same working directory, named by the
+// variable Pi reads it from. A path inside the launch directory is gone when
+// the launch ends, and a resume handed such a path starts an empty session
+// instead of finding the one it names.
+func TestPiLaunchGivesPiTheUsersSessionsDir(t *testing.T) {
+	launchtest.WithDeviceMode(t)
+	home := internaltest.SandboxedHome(t)
+	piSeedUserAgentDir(t, home)
+
+	l, err := piLaunchFor("probe-model", []launch.LaunchModel{{Name: "probe-model"}})
+	if err != nil {
+		t.Fatalf("piLaunchFor: %v", err)
+	}
+	t.Cleanup(l.clean)
+
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(home, ".pi", "agent", "sessions", piSessionDirName(cwd))
+	if l.sessionDir != want {
+		t.Fatalf("session dir = %q, want %q", l.sessionDir, want)
+	}
+	if strings.HasPrefix(l.sessionDir, l.dir) {
+		t.Errorf("the session dir %q lives inside the launch directory %q", l.sessionDir, l.dir)
+	}
+	if _, err := os.Lstat(filepath.Join(l.agentDir, "sessions")); !os.IsNotExist(err) {
+		t.Errorf("the launch's agent directory holds a sessions entry (%v); Pi must read the user's", err)
+	}
+	found := false
+	for _, kv := range (&Pi{}).envVars(l) {
+		if kv == piSessionsDirEnv+"="+want {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the child environment carries no %s=%s", piSessionsDirEnv, want)
+	}
+}
+
+// TestPiLaunchKeepsTheOperatorsSessionDirChoice pins the precedence Pi applies
+// itself: --session-dir, then the variable, then the setting. A launch that
+// overrode any of the three would move the operator's sessions against their
+// choice.
+func TestPiLaunchKeepsTheOperatorsSessionDirChoice(t *testing.T) {
+	launchtest.WithDeviceMode(t)
+	home := internaltest.SandboxedHome(t)
+	piSeedUserAgentDir(t, home)
+	chosen := filepath.Join(home, "chosen-sessions")
+
+	t.Run("the variable", func(t *testing.T) {
+		t.Setenv(piSessionsDirEnv, chosen)
+		l, err := piLaunchFor("probe-model", nil)
+		if err != nil {
+			t.Fatalf("piLaunchFor: %v", err)
+		}
+		t.Cleanup(l.clean)
+
+		if l.sessionDir != "" {
+			t.Fatalf("session dir = %q, want none: the operator set %s", l.sessionDir, piSessionsDirEnv)
+		}
+		for _, kv := range (&Pi{}).envVars(l) {
+			if strings.HasPrefix(kv, piSessionsDirEnv+"=") {
+				t.Errorf("the child environment overrides the operator's %s with %s", piSessionsDirEnv, kv)
+			}
+		}
+	})
+
+	t.Run("the flag", func(t *testing.T) {
+		l, err := piLaunchFor("probe-model", nil, "--session-dir", chosen)
+		if err != nil {
+			t.Fatalf("piLaunchFor: %v", err)
+		}
+		t.Cleanup(l.clean)
+
+		if l.sessionDir != "" {
+			t.Fatalf("session dir = %q, want none: the operator passed --session-dir", l.sessionDir)
+		}
+	})
+
+	t.Run("the setting", func(t *testing.T) {
+		settingsPath := filepath.Join(home, ".pi", "agent", "settings.json")
+		data, err := os.ReadFile(settingsPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var settings map[string]any
+		if err := json.Unmarshal(data, &settings); err != nil {
+			t.Fatal(err)
+		}
+		settings["sessionDir"] = chosen
+		updated, err := json.Marshal(settings)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(settingsPath, updated, 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		l, err := piLaunchFor("probe-model", nil)
+		if err != nil {
+			t.Fatalf("piLaunchFor: %v", err)
+		}
+		t.Cleanup(l.clean)
+
+		if l.sessionDir != "" {
+			t.Fatalf("session dir = %q, want none: the operator set sessionDir in settings.json", l.sessionDir)
+		}
+		if _, err := os.Lstat(filepath.Join(l.agentDir, "sessions")); !os.IsNotExist(err) {
+			t.Errorf("the launch's agent directory holds a sessions entry (%v); the setting names the only one", err)
+		}
+	})
+}
+
+// TestPiLaunchResolvesARecordedPathUnderADeadLaunchDir pins the resume case a
+// launch already left behind: Pi records the session path it resolves, and a
+// path under the launch's own directory dies with it. A later --session or
+// --fork given that path must open the transcript where it now lives, not
+// create an empty session inside a recreated temp directory.
+func TestPiLaunchResolvesARecordedPathUnderADeadLaunchDir(t *testing.T) {
+	launchtest.WithDeviceMode(t)
+	home := internaltest.SandboxedHome(t)
+	piSeedUserAgentDir(t, home)
+
+	l, err := piLaunchFor("probe-model", nil)
+	if err != nil {
+		t.Fatalf("piLaunchFor: %v", err)
+	}
+	t.Cleanup(l.clean)
+
+	cwdDir := filepath.Base(l.sessionDir)
+	dead := filepath.Join(t.TempDir(), "prizmal-pi-123456", "agent", "sessions", cwdDir)
+	const name = "2026-12-09T17-12-33-759Z_01a25bca-e6de-7099-bbb1-a28d046d05ad.jsonl"
+	recorded := filepath.Join(dead, name)
+
+	for _, flag := range []string{"--session", "--fork"} {
+		args := piLaunchArgs("probe-model", l, []string{flag, recorded})
+		want := filepath.Join(l.sessionDir, name)
+		if !slices.Contains(args, want) {
+			t.Errorf("%s %s: args %q carry no %q", flag, recorded, args, want)
+		}
+		if slices.Contains(args, recorded) {
+			t.Errorf("%s %s: the dead path survives in %q", flag, recorded, args)
+		}
+	}
+
+	live := filepath.Join(t.TempDir(), "project", name)
+	args := piLaunchArgs("probe-model", l, []string{"--session", live})
+	if !slices.Contains(args, live) {
+		t.Errorf("a path outside a launch directory changed: %q", args)
+	}
+
+	sessionID := "01a25bca"
+	args = piLaunchArgs("probe-model", l, []string{"--session", sessionID})
+	if !slices.Contains(args, sessionID) {
+		t.Errorf("a session id changed: %q", args)
 	}
 }
