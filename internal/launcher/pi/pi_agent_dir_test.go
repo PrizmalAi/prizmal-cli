@@ -450,7 +450,7 @@ func TestPiLaunchGivesPiTheUsersSessionsDir(t *testing.T) {
 	}
 	t.Cleanup(l.clean)
 
-	cwd, err := os.Getwd()
+	cwd, err := piSessionCwd()
 	if err != nil {
 		t.Fatal(err)
 	}
