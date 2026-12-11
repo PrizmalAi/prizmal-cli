@@ -31,8 +31,10 @@ const (
 )
 
 // piSessionsName is the directory Pi appends session transcripts to. It is
-// user state, not configuration, so a launch keeps it in the user's directory:
-// a session started through prizmal shows up in a later bare pi's /resume.
+// user state, not configuration: the launch names it through
+// piSessionsDirEnv (see piLaunchSessionDir) and never links it, because Pi
+// records the path it writes and a path through a link into the launch
+// directory dies with the launch.
 const piSessionsName = "sessions"
 
 // piAgentDirPresent are the entries a launch links into the user's agent
@@ -67,10 +69,11 @@ func piUserAgentDir() string {
 // launch's own directory, and returns its path.
 //
 // Every top-level entry of the user's agent directory is linked in, except the
-// two configuration files, which are copied. Linking the rest keeps what a user
-// expects to keep — their extensions, skills, prompts, themes, their sessions —
-// through the same paths Pi always reads, while the files a launch must not let
-// Pi rewrite are the launch's own.
+// two configuration files, which are copied, and the sessions directory, which
+// the launch names through piSessionsDirEnv instead (see piLaunchSessionDir).
+// Linking the rest keeps what a user expects to keep — their extensions,
+// skills, prompts, themes — through the same paths Pi always reads, while the
+// files a launch must not let Pi rewrite are the launch's own.
 //
 // An entry Pi creates during a session, one the user's directory does not hold
 // at launch time, is written into the launch directory and goes with it. The
@@ -88,6 +91,14 @@ func writePiAgentDir(overlayDir, userDir, model string) (string, error) {
 		return overlayDir, nil
 	}
 
+	// The directory the absent-entry links below point into must exist, or a
+	// write through one of them fails with ENOENT. Pi 1.9's auth store writes
+	// auth.json at startup, through the link, before any session begins; a
+	// bare pi creates this directory on its own first run, so a launch that
+	// gets there first leaves it exactly as pi would have.
+	if err := os.MkdirAll(userDir, 0o700); err != nil {
+		return "", err
+	}
 	entries, err := os.ReadDir(userDir)
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
@@ -97,15 +108,18 @@ func writePiAgentDir(overlayDir, userDir, model string) (string, error) {
 		if name == piSettingsName || name == piModelsName {
 			continue
 		}
+		if name == piSessionsName {
+			// Sessions are named through piSessionsDirEnv, whatever directory
+			// that is: a link here would let Pi record a path through the
+			// launch directory that stops existing when the launch ends.
+			continue
+		}
 		target := filepath.Join(userDir, name)
 		if err := linkPiEntry(target, filepath.Join(overlayDir, name), entry.IsDir()); err != nil {
 			return "", fmt.Errorf("link %s: %w", target, err)
 		}
 	}
 
-	if err := linkPiSessionsDir(overlayDir, userDir); err != nil {
-		return "", err
-	}
 	for _, name := range piAgentDirPresent {
 		link := filepath.Join(overlayDir, name)
 		if _, err := os.Lstat(link); err == nil {
@@ -127,25 +141,6 @@ func writePiAgentDir(overlayDir, userDir, model string) (string, error) {
 		return "", err
 	}
 	return overlayDir, nil
-}
-
-// linkPiSessionsDir links Pi's sessions directory into the launch, creating it
-// in the user's directory first when a first run has not. A session that ran to
-// the end of the launch would otherwise be deleted with it, and the operator
-// would have no transcript of what the launch did.
-func linkPiSessionsDir(overlayDir, userDir string) error {
-	link := filepath.Join(overlayDir, piSessionsName)
-	if _, err := os.Lstat(link); err == nil {
-		return nil
-	}
-	userSessions := filepath.Join(userDir, piSessionsName)
-	if err := os.MkdirAll(userSessions, 0o700); err != nil {
-		return fmt.Errorf("create %s: %w", userSessions, err)
-	}
-	if err := linkPiEntry(userSessions, link, true); err != nil {
-		return fmt.Errorf("link %s: %w", userSessions, err)
-	}
-	return nil
 }
 
 // copyPiModels gives the launch its own models.json: the user's bytes with the

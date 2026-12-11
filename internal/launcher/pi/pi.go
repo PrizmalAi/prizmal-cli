@@ -153,7 +153,7 @@ func (p *Pi) Run(model string, models []launch.LaunchModel, args []string) error
 	// The launch directory holds the extension, its config and the agent
 	// directory Pi runs with, for the life of the child process. It goes when
 	// it exits, and nothing it holds outlives the session.
-	l, err := piLaunchFor(model, models)
+	l, err := piLaunchFor(model, models, args...)
 	if err != nil {
 		return err
 	}
@@ -259,15 +259,22 @@ func (p *Pi) envVars(l *piLaunch) []string {
 		env := []string{envconfig.KeyEnvVar + "=" + envconfig.APIKey(), version}
 		if l != nil {
 			env = append(env, piProviderEnv+"="+l.providerConfig, piAgentDirEnv+"="+l.agentDir)
+			if l.sessionDir != "" {
+				env = append(env, piSessionsDirEnv+"="+l.sessionDir)
+			}
 		}
 		return env
 	}
-	return claude.EnsureHelperBaseURL([]string{
+	env := []string{
 		piCredentialCommandEnv + "=" + piCredentialCommand(),
 		piProviderEnv + "=" + l.providerConfig,
 		piAgentDirEnv + "=" + l.agentDir,
 		version,
-	}, envconfig.BaseURL())
+	}
+	if l.sessionDir != "" {
+		env = append(env, piSessionsDirEnv+"="+l.sessionDir)
+	}
+	return claude.EnsureHelperBaseURL(env, envconfig.BaseURL())
 }
 
 func ensureNpmInstalled() error {
@@ -292,10 +299,15 @@ func ensureNpmInstalled() error {
 // prefix, and a duplicate flag would override the user's choice. Only
 // pi's own option section is scanned: after pi's `--` separator every
 // token is a file or message text, not a flag.
+//
+// A --session or --fork path Pi recorded under an earlier launch's temporary
+// directory is re-rooted at this launch's session directory, so a resume finds
+// the transcript instead of starting an empty session.
 func piLaunchArgs(model string, l *piLaunch, extra []string) []string {
 	var args []string
 	if l != nil {
 		args = append(args, "--extension", l.extensionPath)
+		extra = piLaunchArgsWithSessionPaths(extra, l.sessionDir)
 	}
 	if userSelectsProvider(extra) {
 		return append(args, extra...)

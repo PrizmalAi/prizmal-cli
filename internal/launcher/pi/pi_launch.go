@@ -64,6 +64,7 @@ type piLaunch struct {
 	extensionPath  string
 	providerConfig string
 	agentDir       string
+	sessionDir     string
 	device         bool
 }
 
@@ -85,7 +86,12 @@ type piLaunch struct {
 // /model switch, a setting and a trust decision into its agent directory, so
 // the launch points it at a directory of its own that dies with the session. A
 // bare pi afterwards reads the user's files, untouched.
-func piLaunchFor(model string, models []launch.LaunchModel) (*piLaunch, error) {
+//
+// The one thing that must outlive the launch directory is the session file, so
+// the launch points Pi's session directory at the user's own (see
+// piLaunchSessionDir): Pi records the path it writes, and anything that resumes
+// the session hands that path to a later launch.
+func piLaunchFor(model string, models []launch.LaunchModel, extra ...string) (*piLaunch, error) {
 	dir, err := os.MkdirTemp("", "prizmal-pi-")
 	if err != nil {
 		return nil, fmt.Errorf("create the pi launch directory: %w", err)
@@ -105,13 +111,14 @@ func piLaunchFor(model string, models []launch.LaunchModel) (*piLaunch, error) {
 		return nil, fmt.Errorf("build the pi provider config: %w", err)
 	}
 
+	sessionDir := piLaunchSessionDir(userAgentDir, extra)
 	agentDir, err := writePiAgentDir(filepath.Join(dir, piAgentDirName), userAgentDir, model)
 	if err != nil {
 		_ = os.RemoveAll(dir)
 		return nil, fmt.Errorf("write the pi agent directory: %w", err)
 	}
 
-	return &piLaunch{dir: dir, extensionPath: extensionPath, providerConfig: string(provider), agentDir: agentDir, device: device}, nil
+	return &piLaunch{dir: dir, extensionPath: extensionPath, providerConfig: string(provider), agentDir: agentDir, sessionDir: sessionDir, device: device}, nil
 }
 
 // clean removes the launch directory. A failure here leaves a directory of a
