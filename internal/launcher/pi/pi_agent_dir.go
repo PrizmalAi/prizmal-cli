@@ -91,6 +91,14 @@ func writePiAgentDir(overlayDir, userDir, model string) (string, error) {
 		return overlayDir, nil
 	}
 
+	// The directory the absent-entry links below point into must exist, or a
+	// write through one of them fails with ENOENT. Pi 1.9's auth store writes
+	// auth.json at startup, through the link, before any session begins; a
+	// bare pi creates this directory on its own first run, so a launch that
+	// gets there first leaves it exactly as pi would have.
+	if err := os.MkdirAll(userDir, 0o700); err != nil {
+		return "", err
+	}
 	entries, err := os.ReadDir(userDir)
 	if err != nil && !os.IsNotExist(err) {
 		return "", err

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -25,8 +26,9 @@ const piSessionsDirEnv = "PI_CODING_AGENT_SESSION_DIR"
 // piSessionDirName is Pi's own name for one working directory's session
 // directory: the absolute path with its leading separator dropped, and every
 // separator and colon turned into a dash, wrapped in double dashes. Pi derives
-// it from path.resolve(cwd), which does not follow symlinks, so the launch and
-// a bare pi started in the same directory agree on the name.
+// it from Node's process.cwd(), the path the kernel reports for the working
+// directory, and piSessionCwd resolves the launch's own path the same way so
+// the two agree.
 //
 // The name is Pi's encoding rather than an interface the two programs share, so
 // a Pi release that changed it would split them. The cost of being wrong is a
@@ -36,6 +38,27 @@ func piSessionDirName(cwd string) string {
 	name := strings.ReplaceAll(cwd, string(filepath.Separator), "-")
 	name = strings.ReplaceAll(name, ":", "-")
 	return "--" + strings.TrimPrefix(name, "-") + "--"
+}
+
+// piSessionCwd is the working directory Pi names its session directory after:
+// the kernel's path for it, with every symlink resolved, which is what Node's
+// process.cwd() returns. os.Getwd prefers $PWD, which a shell leaves logical
+// when the operator reached the directory through a symlink, so a launch in
+// ~/src -> /mnt/src would name a directory a bare pi never writes to. Windows
+// needs no resolution: GetCurrentDirectoryW, which both programs read, reports
+// the same path to each.
+func piSessionCwd() (string, error) {
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	if runtime.GOOS == "windows" {
+		return cwd, nil
+	}
+	if resolved, err := filepath.EvalSymlinks(cwd); err == nil {
+		return resolved, nil
+	}
+	return cwd, nil
 }
 
 // piLaunchSessionDir is the session directory a launch hands Pi, or "" when the
@@ -58,7 +81,7 @@ func piLaunchSessionDir(userAgentDir string, extra []string) string {
 	if piSettingsNameSessionDir(userAgentDir) {
 		return ""
 	}
-	cwd, err := os.Getwd()
+	cwd, err := piSessionCwd()
 	if err != nil {
 		return ""
 	}
@@ -128,7 +151,9 @@ func piLaunchArgsWithSessionPaths(extra []string, sessionDir string) []string {
 // the resume silently loses the history it was asked for. The tail of the
 // recorded path is the encoded working directory and the file name, which is
 // exactly what sits under the user's sessions directory, so the path is
-// re-rooted there.
+// re-rooted there. The whole tail is kept: the transcript sits under the
+// directory the cwd had when the launch recorded it, which is not necessarily
+// the directory this launch runs in.
 //
 // Anything else — a session id, a path under a live launch, a path elsewhere on
 // disk — is left as it is.
@@ -146,15 +171,10 @@ func piResolveRecordedSessionPath(path, sessionDir string) string {
 			rest := path[at+len(launchName):]
 			if cut := strings.Index(rest, sep); cut > 0 {
 				if tail, ok := strings.CutPrefix(rest[cut:], agentSessions); ok && tail != "" {
-					// The tail names the encoded working directory and the file.
-					// The session directory already ends with the same encoded
-					// name, so it is dropped rather than repeated, which keeps
-					// the resolution exact even if the cwd changed since the
-					// path was recorded.
-					if dir, file := filepath.Split(tail); dir != "" && file != "" {
-						return filepath.Join(sessionDir, file)
-					}
-					return filepath.Join(sessionDir, tail)
+					// The tail names the encoded working directory and the file,
+					// relative to the user's sessions directory, which is the
+					// parent of this launch's session directory.
+					return filepath.Join(filepath.Dir(sessionDir), tail)
 				}
 			}
 			return path

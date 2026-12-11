@@ -565,18 +565,23 @@ func TestPiLaunchResolvesARecordedPathUnderADeadLaunchDir(t *testing.T) {
 	t.Cleanup(l.clean)
 
 	cwdDir := filepath.Base(l.sessionDir)
-	dead := filepath.Join(t.TempDir(), "prizmal-pi-123456", "agent", "sessions", cwdDir)
 	const name = "2026-12-09T17-12-33-759Z_01a25bca-e6de-7099-bbb1-a28d046d05ad.jsonl"
-	recorded := filepath.Join(dead, name)
+	// A launch recorded the path from a working directory, and this launch
+	// runs in that one or in another; both resolve to the transcript under the
+	// user's sessions directory.
+	for _, recordedDir := range []string{cwdDir, "--some-other-project--"} {
+		dead := filepath.Join(t.TempDir(), "prizmal-pi-123456", "agent", "sessions", recordedDir)
+		recorded := filepath.Join(dead, name)
+		want := filepath.Join(filepath.Dir(l.sessionDir), recordedDir, name)
 
-	for _, flag := range []string{"--session", "--fork"} {
-		args := piLaunchArgs("probe-model", l, []string{flag, recorded})
-		want := filepath.Join(l.sessionDir, name)
-		if !slices.Contains(args, want) {
-			t.Errorf("%s %s: args %q carry no %q", flag, recorded, args, want)
-		}
-		if slices.Contains(args, recorded) {
-			t.Errorf("%s %s: the dead path survives in %q", flag, recorded, args)
+		for _, flag := range []string{"--session", "--fork"} {
+			args := piLaunchArgs("probe-model", l, []string{flag, recorded})
+			if !slices.Contains(args, want) {
+				t.Errorf("%s %s: args %q carry no %q", flag, recorded, args, want)
+			}
+			if slices.Contains(args, recorded) {
+				t.Errorf("%s %s: the dead path survives in %q", flag, recorded, args)
+			}
 		}
 	}
 
@@ -590,5 +595,77 @@ func TestPiLaunchResolvesARecordedPathUnderADeadLaunchDir(t *testing.T) {
 	args = piLaunchArgs("probe-model", l, []string{"--session", sessionID})
 	if !slices.Contains(args, sessionID) {
 		t.Errorf("a session id changed: %q", args)
+	}
+}
+
+// TestPiLaunchNamesTheSessionDirAfterTheResolvedCwd pins the name against the
+// path Node reports. Go's os.Getwd prefers $PWD, which a shell keeps logical
+// when the directory was reached through a symlink, while Node's process.cwd()
+// resolves it; a launch that trusted $PWD would file its sessions under a
+// directory a bare pi never reads.
+func TestPiLaunchNamesTheSessionDirAfterTheResolvedCwd(t *testing.T) {
+	realDir := t.TempDir()
+	link := filepath.Join(t.TempDir(), "through-a-link")
+	if err := os.Symlink(realDir, link); err != nil {
+		t.Skipf("symlinks are unavailable: %v", err)
+	}
+	t.Chdir(realDir)
+	t.Setenv("PWD", link)
+
+	cwd, err := piSessionCwd()
+	if err != nil {
+		t.Fatalf("piSessionCwd: %v", err)
+	}
+	resolvedReal, err := filepath.EvalSymlinks(realDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cwd != resolvedReal {
+		t.Fatalf("session cwd = %q, want the resolved %q", cwd, resolvedReal)
+	}
+	if got, want := piSessionDirName(cwd), piSessionDirName(resolvedReal); got != want {
+		t.Fatalf("session dir name = %q, want %q", got, want)
+	}
+}
+
+// TestPiLaunchCreatesTheUserAgentDirItLinksInto pins the directory the launch's
+// absent-entry links point into: Pi writes auth.json through that link before
+// any session runs, and a write through a link into a directory that does not
+// exist fails with ENOENT. A bare pi creates the directory on its own first
+// run, so the launch leaves it as pi would have.
+func TestPiLaunchCreatesTheUserAgentDirItLinksInto(t *testing.T) {
+	launchtest.WithDeviceMode(t)
+	home := internaltest.SandboxedHome(t)
+
+	l, err := piLaunchFor("probe-model", nil)
+	if err != nil {
+		t.Fatalf("piLaunchFor: %v", err)
+	}
+	t.Cleanup(l.clean)
+
+	userAgentDir := filepath.Join(home, ".pi", "agent")
+	info, err := os.Stat(userAgentDir)
+	if err != nil {
+		t.Fatalf("the launch did not create the user's agent directory: %v", err)
+	}
+	if !info.IsDir() {
+		t.Fatalf("%s is not a directory", userAgentDir)
+	}
+	link := filepath.Join(l.agentDir, "auth.json")
+	if target, err := os.Readlink(link); err != nil || target != filepath.Join(userAgentDir, "auth.json") {
+		t.Fatalf("auth.json is not linked into the user's agent directory (%q, %v)", target, err)
+	}
+	if err := os.WriteFile(link, []byte(`{"probe":{"type":"api_key"}}`), 0o600); err != nil {
+		t.Fatalf("writing through the auth.json link failed: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(userAgentDir, "auth.json")); err != nil || len(data) == 0 {
+		t.Fatalf("the write did not land in the user's auth.json (%q, %v)", data, err)
+	}
+	entries, err := os.ReadDir(userAgentDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 || entries[0].Name() != "auth.json" {
+		t.Fatalf("the user's agent directory holds %v, want only the file the write created", entries)
 	}
 }
