@@ -72,7 +72,7 @@ func piLaunchSessionDir(userAgentDir string, extra []string) string {
 	if userAgentDir == "" {
 		return ""
 	}
-	if _, present := os.LookupEnv(piSessionsDirEnv); present {
+	if os.Getenv(piSessionsDirEnv) != "" {
 		return ""
 	}
 	if userSelectsSessionDir(extra) {
@@ -91,12 +91,15 @@ func piLaunchSessionDir(userAgentDir string, extra []string) string {
 // userSelectsSessionDir reports whether the operator's passthrough args name a
 // session directory. As with the provider scan, only Pi's own option section
 // counts, and the flag has no short form and no "=" spelling.
+//
+// An empty value is no choice: Pi treats it as falsy and falls through to the
+// next source, which is the launch's variable.
 func userSelectsSessionDir(args []string) bool {
 	for i, arg := range args {
 		if arg == "--" {
 			return false
 		}
-		if arg == "--session-dir" && i+1 < len(args) {
+		if arg == "--session-dir" && i+1 < len(args) && args[i+1] != "" {
 			return true
 		}
 	}
@@ -107,6 +110,10 @@ func userSelectsSessionDir(args []string) bool {
 // session directory. A file that cannot be read or parsed counts as naming one:
 // the launch cannot tell, and leaving the operator's sessions where they are is
 // the safe answer.
+//
+// A value Pi would treat as falsy — null, false, 0 or an empty string — is no
+// choice at all: Pi falls through to the next source for it, and the launch's
+// variable is that source.
 func piSettingsNameSessionDir(userAgentDir string) bool {
 	data, err := os.ReadFile(filepath.Join(userAgentDir, piSettingsName))
 	if err != nil {
@@ -116,8 +123,18 @@ func piSettingsNameSessionDir(userAgentDir string) bool {
 	if json.Unmarshal(data, &settings) != nil {
 		return true
 	}
-	_, present := settings["sessionDir"]
-	return present
+	switch value := settings["sessionDir"].(type) {
+	case nil:
+		return false
+	case bool:
+		return value
+	case float64:
+		return value != 0
+	case string:
+		return value != ""
+	default:
+		return true
+	}
 }
 
 // piLaunchArgsWithSessionPaths returns extra with every session path Pi

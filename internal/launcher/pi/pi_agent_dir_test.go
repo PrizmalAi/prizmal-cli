@@ -515,6 +515,54 @@ func TestPiLaunchKeepsTheOperatorsSessionDirChoice(t *testing.T) {
 		}
 	})
 
+	t.Run("a value pi would not use", func(t *testing.T) {
+		t.Setenv(piSessionsDirEnv, "")
+		settingsPath := filepath.Join(home, ".pi", "agent", "settings.json")
+		for _, value := range []string{`"",`, `null,`, `false,`} {
+			data, err := os.ReadFile(settingsPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var settings map[string]any
+			if err := json.Unmarshal(data, &settings); err != nil {
+				t.Fatal(err)
+			}
+			var replacement map[string]any
+			source := `{"sessionDir": ` + strings.TrimSuffix(value, ",") + `}`
+			if err := json.Unmarshal([]byte(source), &replacement); err != nil {
+				t.Fatal(err)
+			}
+			for name, v := range replacement {
+				settings[name] = v
+			}
+			updated, err := json.Marshal(settings)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(settingsPath, updated, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			l, err := piLaunchFor("probe-model", nil)
+			if err != nil {
+				t.Fatalf("piLaunchFor: %v", err)
+			}
+			if l.sessionDir == "" {
+				t.Errorf("sessionDir %s left the session dir unset; the transcript would die with the launch", value)
+			}
+			l.clean()
+		}
+
+		l, err := piLaunchFor("probe-model", nil, "--session-dir", "")
+		if err != nil {
+			t.Fatalf("piLaunchFor: %v", err)
+		}
+		t.Cleanup(l.clean)
+		if l.sessionDir == "" {
+			t.Error("an empty --session-dir left the session dir unset")
+		}
+	})
+
 	t.Run("the setting", func(t *testing.T) {
 		settingsPath := filepath.Join(home, ".pi", "agent", "settings.json")
 		data, err := os.ReadFile(settingsPath)
