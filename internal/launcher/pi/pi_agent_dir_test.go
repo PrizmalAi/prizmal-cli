@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -570,17 +571,24 @@ func TestPiLaunchResolvesARecordedPathUnderADeadLaunchDir(t *testing.T) {
 	// runs in that one or in another; both resolve to the transcript under the
 	// user's sessions directory.
 	for _, recordedDir := range []string{cwdDir, "--some-other-project--"} {
-		dead := filepath.Join(t.TempDir(), "prizmal-pi-123456", "agent", "sessions", recordedDir)
-		recorded := filepath.Join(dead, name)
-		want := filepath.Join(filepath.Dir(l.sessionDir), recordedDir, name)
+		for _, under := range []string{
+			filepath.Join(t.TempDir(), "prizmal-pi-123456"),
+			// A component that starts with the launch name without being a
+			// launch dir, before the real one: the scan must not stop at it.
+			filepath.Join(t.TempDir(), "prizmal-pi-cache", "x", "prizmal-pi-123456"),
+		} {
+			dead := filepath.Join(under, "agent", "sessions", recordedDir)
+			recorded := filepath.Join(dead, name)
+			want := filepath.Join(filepath.Dir(l.sessionDir), recordedDir, name)
 
-		for _, flag := range []string{"--session", "--fork"} {
-			args := piLaunchArgs("probe-model", l, []string{flag, recorded})
-			if !slices.Contains(args, want) {
-				t.Errorf("%s %s: args %q carry no %q", flag, recorded, args, want)
-			}
-			if slices.Contains(args, recorded) {
-				t.Errorf("%s %s: the dead path survives in %q", flag, recorded, args)
+			for _, flag := range []string{"--session", "--fork"} {
+				args := piLaunchArgs("probe-model", l, []string{flag, recorded})
+				if !slices.Contains(args, want) {
+					t.Errorf("%s %s: args %q carry no %q", flag, recorded, args, want)
+				}
+				if slices.Contains(args, recorded) {
+					t.Errorf("%s %s: the dead path survives in %q", flag, recorded, args)
+				}
 			}
 		}
 	}
@@ -604,6 +612,12 @@ func TestPiLaunchResolvesARecordedPathUnderADeadLaunchDir(t *testing.T) {
 // resolves it; a launch that trusted $PWD would file its sessions under a
 // directory a bare pi never reads.
 func TestPiLaunchNamesTheSessionDirAfterTheResolvedCwd(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Both programs read GetCurrentDirectoryW there, so there is no
+		// resolution to compare; EvalSymlinks reports long names that the
+		// directory call need not.
+		t.Skip("Windows reports the working directory to both programs the same way")
+	}
 	realDir := t.TempDir()
 	link := filepath.Join(t.TempDir(), "through-a-link")
 	if err := os.Symlink(realDir, link); err != nil {

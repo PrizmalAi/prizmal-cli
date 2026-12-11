@@ -163,7 +163,10 @@ func piResolveRecordedSessionPath(path, sessionDir string) string {
 	agentSessions := sep + "agent" + sep + "sessions" + sep
 	// A launch directory is named by MkdirTemp, and MkdirTemp never puts a
 	// separator in a name, so the segment right after "prizmal-pi-" is the whole
-	// name and must be followed directly by the agent directory.
+	// name and must be followed directly by the agent directory. A component
+	// that starts with the name without being a whole segment, or a whole
+	// segment that is not a launch directory, is a false start: the scan moves
+	// on to the next occurrence rather than giving up on the path.
 	at := strings.Index(path, launchName)
 	for at >= 0 {
 		head := path[:at]
@@ -177,7 +180,6 @@ func piResolveRecordedSessionPath(path, sessionDir string) string {
 					return filepath.Join(filepath.Dir(sessionDir), tail)
 				}
 			}
-			return path
 		}
 		next := strings.Index(path[at+len(launchName):], launchName)
 		if next < 0 {
