@@ -34,6 +34,17 @@ func expiredSignInSwitch(t *testing.T) (url string, refreshes *atomic.Int32) {
 	return srv.URL, refreshes
 }
 
+// failingSwitch answers every refresh with status and no verdict about the
+// device: a throttle, an outage or a server error.
+func failingSwitch(t *testing.T, status int) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
+}
+
 // helperTokenWithCache runs HelperToken for a new device key against the Switch
 // at url, with cached as what the token cache holds. The wait for the refresh
 // throttle returns at once.
@@ -111,12 +122,7 @@ func TestHelperPastTheDeadlineNeverPrintsTheCachedToken(t *testing.T) {
 		{"server error", http.StatusInternalServerError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				w.WriteHeader(tc.status)
-			}))
-			defer srv.Close()
-
-			got, _, err := helperTokenWithCache(t, srv.URL, now, pastDeadlineCache(now))
+			got, _, err := helperTokenWithCache(t, failingSwitch(t, tc.status), now, pastDeadlineCache(now))
 			if !errors.Is(err, ErrReauthRequired) {
 				t.Fatalf("token = %q, err = %v; want ErrReauthRequired", got, err)
 			}
@@ -138,6 +144,46 @@ func TestHelperPastTheDeadlineWithNoSwitchReportsTheExpiredSignIn(t *testing.T) 
 	got, _, err := helperTokenWithCache(t, url, now, pastDeadlineCache(now))
 	if !errors.Is(err, ErrReauthRequired) || got != "" {
 		t.Fatalf("token = %q, err = %v; want ErrReauthRequired and no token", got, err)
+	}
+}
+
+// A refresh attempt takes time, and the deadline can pass while the Switch
+// stalls. The cached token is printed at the end of that attempt, so its
+// sign-in deadline is read there too, as its expiry is: a deadline inside the
+// time a failed refresh can take has passed by the time the token would be
+// used.
+func TestHelperReadsTheDeadlineAtTheEndOfAFailedRefresh(t *testing.T) {
+	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
+	attempt := 2 * refreshTimeout
+	for _, tc := range []struct {
+		name      string
+		deadline  time.Duration
+		wantToken bool
+	}{
+		{"a second ahead", time.Second, false},
+		{"at the end of the attempt", attempt, false},
+		{"a second after the attempt", attempt + time.Second, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Four minutes of a ten-minute token are left, so the helper asks
+			// for a new one and holds this one in case the Switch fails.
+			cached := &CachedToken{
+				Token:        "pz-d-dt-cached",
+				Expiry:       now.Add(4 * time.Minute),
+				LifetimeSecs: 600,
+				ReauthBy:     ptr(now.Add(tc.deadline)),
+			}
+			got, _, err := helperTokenWithCache(t, failingSwitch(t, http.StatusServiceUnavailable), now, cached)
+			if tc.wantToken {
+				if err != nil || got != cached.Token {
+					t.Fatalf("token = %q, err = %v; want the cached token", got, err)
+				}
+				return
+			}
+			if !errors.Is(err, ErrReauthRequired) || got != "" {
+				t.Fatalf("token = %q, err = %v; want ErrReauthRequired and no token", got, err)
+			}
+		})
 	}
 }
 

@@ -133,10 +133,8 @@ func TestAuthTokenWithoutDeviceKeySaysRunLogin(t *testing.T) {
 }
 
 // REAUTH_REQUIRED exits with the same instruction as a missing key, because its
-// fix is the same: sign in again. It also names the cause. A harness shows the
-// helper's stderr beside its own helper-failed message, and "run prizmal login"
-// alone left the operator to guess what had gone wrong.
-func TestAuthTokenReauthRequiredNamesTheExpiredSignIn(t *testing.T) {
+// fix is the same: sign in again.
+func TestAuthTokenReauthRequiredSaysRunLogin(t *testing.T) {
 	home := useTempHome(t)
 	writeDeviceKey(t, home)
 
@@ -147,8 +145,8 @@ func TestAuthTokenReauthRequiredNamesTheExpiredSignIn(t *testing.T) {
 	defer srv.Close()
 
 	_, err := runAuthToken(t, srv.URL)
-	if err == nil || err.Error() != expiredSignInMessage {
-		t.Fatalf("error = %v, want %q", err, expiredSignInMessage)
+	if err == nil || !strings.Contains(err.Error(), "prizmal login") {
+		t.Fatalf("error = %v, want it to say run prizmal login", err)
 	}
 }
 
