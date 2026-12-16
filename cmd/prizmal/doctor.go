@@ -408,9 +408,9 @@ type doctorCredentialState struct {
 }
 
 // doctorCredential resolves the credential the way a launch does, without
-// minting a device token: the token is the cached one when it is still fresh,
-// and the switch key the default profile's chain holds when the sign-in
-// deadline has passed.
+// minting a device token: the token is the cached one when it is still fresh
+// and its sign-in deadline has not passed, and the switch key the default
+// profile's chain holds when the deadline has passed.
 func doctorCredential(profileName string, settings config.Settings, opts doctorOptions, resolved bool) doctorCredentialState {
 	var state doctorCredentialState
 	if !resolved {
@@ -450,14 +450,15 @@ func doctorCredential(profileName string, settings config.Settings, opts doctorO
 		ct, _ := device.LoadCachedTokenFrom(dir)
 		if ct != nil {
 			state.reauth = ct.ReauthBy
-			if !ct.Expiry.Before(opts.now.Add(device.CacheMargin(ct.Lifetime()))) {
+			if !ct.SignInExpired(opts.now) && !ct.Expiry.Before(opts.now.Add(device.CacheMargin(ct.Lifetime()))) {
 				state.bearer = ct.Token
 				return state
 			}
 		}
-		// No fresh token, and the command does not mint one. Past the deadline,
-		// the default profile's launch falls back to a switch key it holds.
-		if ct != nil && ct.ReauthBy != nil && opts.now.After(*ct.ReauthBy) && !sealed {
+		// No token a launch would reuse, and the command does not mint one. Past
+		// the deadline, the default profile's launch falls back to a switch key
+		// it holds.
+		if ct.SignInExpired(opts.now) && !sealed {
 			if key, source, err := doctorChainKey(profileName, settings, opts); err == nil && key != "" {
 				state.bearer, state.fallback = key, source
 			}

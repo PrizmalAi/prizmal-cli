@@ -395,6 +395,13 @@ func main() {
 			fmt.Fprintf(os.Stderr, "cancelled\n")
 			os.Exit(1)
 		}
+		// The helper's stderr is read by a harness, which prints it inside its
+		// own message, so its error carries no colour codes.
+		var helper helperError
+		if errors.As(err, &helper) {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
 		fmt.Fprintf(os.Stderr, "%serror: %v%s\n", launcher.AnsiRed, err, launcher.AnsiReset)
 		os.Exit(1)
 	}

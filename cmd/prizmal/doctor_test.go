@@ -580,6 +580,25 @@ func TestDoctorFallsBackToTheEntrysKeyAfterTheDeadline(t *testing.T) {
 	}
 }
 
+// A cached token with life left is no credential once its sign-in deadline has
+// passed: a launch asks the Switch and falls back to the entry's key, so the
+// report carries that key and never the token.
+func TestDoctorFallsBackPastTheDeadlineWithAnUnexpiredToken(t *testing.T) {
+	h := newDoctorHarness(t)
+	h.defaultConfig()
+	h.writeDeviceKey("")
+	h.writeTokenCache("", "tok-unexpired-0123456789", time.Now().Add(9*time.Minute), time.Now().Add(-time.Hour))
+
+	report, _ := h.runJSON()
+	line := report.check(t, "credential")
+	if line.Status != doctorWarn || !strings.Contains(line.Detail, "uses the switch key from") {
+		t.Fatalf("credential line = %+v, want a warning that names the fallback a launch uses", line)
+	}
+	if auth := h.lastAuth(); auth != "Bearer sk-invented-doctor-key" {
+		t.Fatalf("the request carried %q, want the entry's switch key", auth)
+	}
+}
+
 // The loopback question is answered from the Switch the operator selected.
 func TestDoctorNeedsNoCredentialForALoopbackURLFlag(t *testing.T) {
 	h := newDoctorHarness(t)
