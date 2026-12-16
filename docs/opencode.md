@@ -20,6 +20,8 @@ OpenCode 2.x has no `tool/` directory: a plugin registers the tool through `ctx.
 
 The launch requires 2.x, so that plugin is the shape every supported launch gets. The 1.x `tool/` module is written only when the installed release cannot be read, the one case the launcher still treats as 1.x; a 1.x install that reports its version is stopped with the upgrade offer below.
 
+OpenCode loads every file in `plugin/`, so a file in `~/.cache/prizmal/opencode/plugin/` or `tool/` that an older prizmal generated and this build no longer writes would show as a failed plugin. Each launch removes those files. A file without prizmal's generated header is left alone.
+
 Prizmal writes no OpenCode state. The model picker's Recent list, the prompt history and the interface toggles are OpenCode's own, in its usual state directory, and every project shares them. Your sessions, sign-ins and settings stay there too.
 
 On a switch-key launch the key is a field in the inline config, which lives only in the variable for the life of the process and is never written to a file. The search tool also reads the key from `PRIZMAL_OPENCODE_SEARCH_KEY` on the child environment, so the key is on that environment too. A device-mode launch has no key to place in either; see Device login.
