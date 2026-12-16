@@ -123,7 +123,9 @@ func deviceLoginApplies(listFlag bool, args []string) bool {
 }
 
 // expiredSignInMessage is the error a launch stops with when the device's
-// sign-in expired and nobody signed in again.
+// sign-in expired and nobody signed in again. The helper a harness runs for
+// its credential fails with the same words, so the reason is the same on both
+// sides of a launch.
 const expiredSignInMessage = "this device's sign-in expired; run prizmal login to re-approve it"
 
 // enterDeviceMode turns an enrolled device key into the launch's credential:
@@ -137,6 +139,10 @@ const expiredSignInMessage = "this device's sign-in expired; run prizmal login t
 //
 // An expired sign-in on a terminal shows the first-run Sign in picker, so the
 // operator signs in again without leaving the launch: see signInAfterExpiry.
+// The sign-in is expired when the Switch refuses the refresh, and when the
+// token cache records a deadline that passed: device.HelperToken never hands
+// back a cached token past its deadline, so a launch cannot start a harness on
+// one.
 //
 // Any other token that cannot be refreshed, and an expired sign-in with no
 // terminal, stops the launch only when there is nothing else to run with. A
@@ -204,7 +210,9 @@ func enterDeviceModeWith(interactive bool, pick menuPicker, read keyReader, brow
 	return nil
 }
 
-// deviceRefreshError names the fix for a refresh the Switch refused.
+// deviceRefreshError names the cause and the fix for a refresh the Switch
+// refused. A launch and the helper both report through it, so an expired
+// sign-in reads the same whether it stops a launch or fails a running session.
 func deviceRefreshError(err error) error {
 	switch {
 	case errors.Is(err, device.ErrReauthRequired):
@@ -410,6 +418,13 @@ func cmdLogin(cmd *cobra.Command, _ []string) error {
 // key once the sign-in deadline has passed: Claude Code captures stdout and
 // rejects anything that is not a single printable-ASCII line within its size
 // limit. Every diagnostic goes to stderr.
+//
+// A failure exits non-zero with its cause and its fix on stderr. A harness
+// that gets no credential sends the request anyway and reports whatever the
+// Switch answers, so the helper's own words are the only place the real
+// reason appears: Claude Code blamed the selected model for a sign-in that had
+// expired, because the helper had said only "run prizmal login". The command
+// returns every failure as a helperError, which main prints as plain text.
 func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 	flagURL, _ := cmd.Flags().GetString("url")
 	flagKey, _ := cmd.Flags().GetString("api-key")
@@ -478,20 +493,11 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 			_, _ = fmt.Fprintln(os.Stdout, fallback)
 			return nil
 		}
-		// The one 401 whose fix differs: the developer signs in again, which
-		// re-approves the same device key. Every other refusal is the same
-		// "device not authorized" the switch sends, and this never guesses
-		// which check failed.
-		if errors.Is(err, device.ErrReauthRequired) {
-			return fmt.Errorf("run prizmal login")
-		}
-		if errors.Is(err, device.ErrDeviceRevoked) {
-			return fmt.Errorf("this device was revoked; run prizmal login to enroll a new key")
-		}
-		if errors.Is(err, device.ErrNotAuthorized) || errors.Is(err, device.ErrDeviceUnknown) {
-			return fmt.Errorf("device not authorized; run prizmal login")
-		}
-		return err
+		// A refusal is named the way a launch names it: the expired sign-in,
+		// the revoked device, or the "device not authorized" the Switch sends
+		// for every other check, which this never guesses at. Any other
+		// failure is the refresh's own error, which names what went wrong.
+		return deviceRefreshError(err)
 	}
 	if !device.ValidHelperOutput(token) {
 		return fmt.Errorf("the device token is not printable ASCII within Claude Code's limit")
@@ -500,6 +506,15 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 	_, _ = fmt.Fprintln(os.Stdout, token)
 	return nil
 }
+
+// helperError marks a failure of `prizmal auth token`. A harness captures the
+// helper's stderr and prints it inside a message of its own, where the colour
+// codes main wraps an error in arrive as stray characters. main prints a
+// helperError without them.
+type helperError struct{ err error }
+
+func (e helperError) Error() string { return e.err.Error() }
+func (e helperError) Unwrap() error { return e.err }
 
 // applyURLPrecedence settles the base URL and key the way the root command
 // does, for a subcommand that does not go through the root's RunE: --url, then
@@ -615,7 +630,8 @@ This is the command Claude Code runs as its apiKeyHelper. A cached token with
 at least half its life left is printed as is; otherwise the CLI signs a refresh
 with the device key and prints the token the Switch returns. Diagnostics go to
 stderr; stdout carries only the token, because Claude Code reads stdout as the
-credential.
+credential. A failure exits non-zero and names its cause and its fix on stderr,
+as plain text: an expired sign-in says so and says to run prizmal login.
 
 It works on a machine that already ran prizmal login, and reads the selected
 profile's device key. A CI machine holds none: give it a switch key in
@@ -623,7 +639,12 @@ $` + envconfig.KeyEnvVar + ` instead.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Args:          cobra.NoArgs,
-		RunE:          cmdAuthToken,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := cmdAuthToken(cmd, args); err != nil {
+				return helperError{err}
+			}
+			return nil
+		},
 	}
 	token.Flags().String("url", "", "Switch URL (default "+envconfig.DefaultURL+")")
 	token.Flags().String("api-key", "", "provider API key (or $"+envconfig.KeyEnvVar+")")

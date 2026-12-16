@@ -1,0 +1,2 @@
+error: this device's sign-in expired; run prizmal login to re-approve it
+[prizmal exited 1]

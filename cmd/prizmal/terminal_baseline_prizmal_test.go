@@ -265,6 +265,20 @@ var prizmalBaselineCases = []baselineCase{
 		c.deviceReauthBy = "2099-01-08T00:00:00Z"
 		return c
 	}(),
+	// The same picker from a token cache alone: the cached token has decades
+	// of life left and a sign-in deadline long past. The launch used to take
+	// that token without asking the Switch and start the harness on it. It asks,
+	// the stub refuses, and the picker is the screen.
+	func() baselineCase {
+		c := expiredSignInCase("expired-signin-cached-token-100x30")
+		c.setup = func(t *testing.T, home, _ string) {
+			t.Helper()
+			writeJSONFile(t, filepath.Join(home, ".prizmal", "token.json"), map[string]any{
+				"token": "pz-d-dt-baseline", "expiry": "2099-01-08T00:00:00Z", "reauth_by": "2020-01-01T00:00:00Z",
+			})
+		}
+		return c
+	}(),
 	// A machine whose device key was revoked. The stub answers the first refresh
 	// as the Switch answers a revoked key; the login says so, asks about a
 	// backup, and goes on with a new key, which the next refresh approves. The
@@ -326,6 +340,18 @@ var prizmalBaselineCases = []baselineCase{
 		name: "auth-token-no-key-100x30", cols: 100, rows: 30,
 		args:  []string{"auth", "token"},
 		steps: []baselineStep{{waitFor: "run prizmal login"}},
+	},
+	// `auth token` on a device whose sign-in expired, with no switch key to
+	// fall back to: the stub refuses the refresh, and the helper names the
+	// cause and the fix in one plain line. A harness prints that line inside
+	// its own helper-failed message.
+	{
+		name: "auth-token-expired-100x30", cols: 100, rows: 30,
+		args:              []string{"auth", "token"},
+		deviceKey:         true,
+		deviceReauthFirst: true,
+		configExtra:       map[string]any{"api_key": nil},
+		steps:             []baselineStep{{waitFor: "[prizmal exited 1]"}},
 	},
 	// `auth status` on an approved device: the deadline line a script reads,
 	// with the deadline the seeded token cache holds. The Switch is reachable

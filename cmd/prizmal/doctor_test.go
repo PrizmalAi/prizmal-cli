@@ -560,23 +560,37 @@ func TestDoctorDoesNotWarnAboutTheDefaultWithNoRequest(t *testing.T) {
 }
 
 // An expired device login with a key in the entry falls back to that key, which
-// is what a launch does and what the request must therefore carry.
+// is what a launch does and what the request must therefore carry. A cached
+// token with life left is no credential either once the sign-in deadline has
+// passed: a launch asks the Switch and falls back, so the report carries the
+// entry's key and never that token.
 func TestDoctorFallsBackToTheEntrysKeyAfterTheDeadline(t *testing.T) {
-	h := newDoctorHarness(t)
-	h.defaultConfig()
-	h.writeDeviceKey("")
-	h.writeTokenCache("", "tok-stale-0123456789", time.Now().Add(-time.Hour), time.Now().Add(-time.Minute))
+	for _, tc := range []struct {
+		name      string
+		token     string
+		tokenLife time.Duration
+	}{
+		{"expired token", "tok-stale-0123456789", -time.Hour},
+		{"token with life left", "tok-unexpired-0123456789", 9 * time.Minute},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newDoctorHarness(t)
+			h.defaultConfig()
+			h.writeDeviceKey("")
+			h.writeTokenCache("", tc.token, time.Now().Add(tc.tokenLife), time.Now().Add(-time.Minute))
 
-	report, _ := h.runJSON()
-	line := report.check(t, "credential")
-	if line.Status != doctorWarn {
-		t.Fatalf("credential line = %q, want a warning about the passed deadline: %+v", line.Status, line)
-	}
-	if !strings.Contains(line.Detail, "uses the switch key from") {
-		t.Fatalf("the line does not name the fallback a launch uses: %+v", line)
-	}
-	if auth := h.lastAuth(); auth != "Bearer sk-invented-doctor-key" {
-		t.Fatalf("the request carried %q, want the entry's switch key", auth)
+			report, _ := h.runJSON()
+			line := report.check(t, "credential")
+			if line.Status != doctorWarn {
+				t.Fatalf("credential line = %q, want a warning about the passed deadline: %+v", line.Status, line)
+			}
+			if !strings.Contains(line.Detail, "uses the switch key from") {
+				t.Fatalf("the line does not name the fallback a launch uses: %+v", line)
+			}
+			if auth := h.lastAuth(); auth != "Bearer sk-invented-doctor-key" {
+				t.Fatalf("the request carried %q, want the entry's switch key", auth)
+			}
+		})
 	}
 }
 

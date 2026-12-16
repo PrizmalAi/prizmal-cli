@@ -2,6 +2,7 @@ package device
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -89,11 +90,21 @@ func (c TokenCache) save(ct *CachedToken) error { return ct.saveTo(c.Dir) }
 // allows one refresh per device per 30 seconds, and N sessions starting
 // together would otherwise have N-1 of them refused.
 //
-// A refresh failure that is not a verdict about the credential (a 429, a 503,
-// a connection error, a timeout) never fails the helper while a cached token
-// has not expired: that token is still a credential, so it is printed. A
-// verdict (revoked, reauth required, not authorized, not enrolled) is returned
-// even with an unexpired cache.
+// A cached token whose sign-in deadline passed is never reused, whatever life
+// it has left: a launch that took it started a harness on a credential the
+// next refresh could not renew. The Switch is asked instead. A refresh that
+// succeeds means the device was approved again, and its token is the answer.
+// Any refresh that fails then reports ErrReauthRequired, because the device's
+// own record says the sign-in expired and only a successful refresh overturns
+// it.
+//
+// Before the deadline, a refresh failure that is not a verdict about the
+// credential (a 429, a 503, a connection error, a timeout) never fails the
+// helper while a cached token has not expired: that token is still a
+// credential, so it is printed. Both the deadline and the expiry are read at
+// the end of the time a failed refresh can take, because that is when the
+// token is used. A verdict (revoked, reauth required, not authorized, not
+// enrolled) is returned even with an unexpired cache.
 //
 // A 429 means another process refreshed within the last 30 seconds, and that
 // process writes its token to the cache. The helper waits once, reads the
@@ -161,23 +172,38 @@ func HelperToken(client *Client, key *Key, now time.Time, cache TokenCache) (str
 		}
 	}
 
+	// The attempt itself took time, and so did waiting for the lock when
+	// another helper held it. The throttle's wait counts too. The cached token
+	// is judged at the end of those waits, because that is when it is used: a
+	// deadline or an expiry with seconds left at entry passed while the Switch
+	// was timing out.
+	spent := 2*refreshTimeout + waited
+
+	// Past the sign-in deadline the cached token is no credential, and the
+	// Switch did not say the device was approved again. The expired sign-in is
+	// what the caller can act on, so it is the error, with the failure kept for
+	// a reader who needs it. The throttle and the outage are never the cause
+	// named here: signing in again is the fix either way.
+	if cached.SignInExpired(now.Add(spent)) {
+		return "", cached, fmt.Errorf("%w, and the refresh that could renew it failed: %v", ErrReauthRequired, err)
+	}
+
 	// Every other failure says nothing about the credential. A cached token
 	// that will still be valid after a refresh attempt is a credential, so the
-	// helper prints it instead of failing the session that asked. The attempt
-	// itself took time, and so did waiting for the lock when another helper held
-	// it, so the token must outlive both waits: a token with seconds left at
-	// entry died while the Switch was timing out. The throttle's wait counts
-	// too.
-	if unexpiredFor(cached, now, 2*refreshTimeout+waited) {
+	// helper prints it instead of failing the session that asked.
+	if unexpiredFor(cached, now, spent) {
 		return cached.Token, cached, nil
 	}
 	return "", cached, err
 }
 
-// reusable reports whether a cached token has enough of its lifetime left to
-// print without refreshing.
+// reusable reports whether a cached token may be printed without refreshing:
+// it has enough of its lifetime left, and its sign-in deadline has not passed.
+// A token past the deadline still carries an expiry in the future, and the
+// expiry alone used to pass it.
 func reusable(cached *CachedToken, now time.Time) bool {
-	return cached != nil && !cached.Expiry.Before(now.Add(CacheMargin(cached.Lifetime())))
+	return cached != nil && !cached.SignInExpired(now) &&
+		!cached.Expiry.Before(now.Add(CacheMargin(cached.Lifetime())))
 }
 
 // unexpiredFor reports whether a cached token will still be valid after guard

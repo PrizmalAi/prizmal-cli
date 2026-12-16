@@ -158,6 +158,10 @@ type serverConfig struct {
 	// Switch does for a key whose sign-in deadline passed, then follows the
 	// approval options. reauthSent records that the first answer went out.
 	reauthFirst bool
+	// reauthAlways answers every refresh with 401 REAUTH_REQUIRED, as the
+	// Switch does for a key whose sign-in deadline passed and that nobody
+	// approved again.
+	reauthAlways bool
 	// reauthBy overrides DeviceReauthBy as the sign-in deadline an approved
 	// refresh reports; reauthBySet records that it was given, and an empty
 	// value then omits the field, as for a Directory Sync-managed member.
@@ -494,6 +498,14 @@ func WithoutApprovalPage() ServerOption {
 // expired key, shows the approval link, and waits for the approval it asks for.
 func WithDeviceReauthFirst() ServerOption {
 	return func(c *serverConfig) { c.reauthFirst = true }
+}
+
+// WithDeviceSignInExpired makes every POST /v1/cli/token answer 401
+// REAUTH_REQUIRED, as the Switch does for a key whose sign-in deadline passed
+// and that nobody approved again. A launch asks more than once, for its update
+// check and for its own credential, and each one gets the same refusal.
+func WithDeviceSignInExpired() ServerOption {
+	return func(c *serverConfig) { c.reauthAlways = true }
 }
 
 // WithDeviceReauthBy sets the sign-in deadline an approved refresh reports, an
@@ -850,7 +862,7 @@ func handleCLIConfig(w http.ResponseWriter, c *serverConfig) {
 // short-lived tokens, otherwise a fresh short-lived one. The 600-second expiry
 // and fixed reauth_by mirror the shape the Switch forwards from the Config API.
 func handleCLIToken(w http.ResponseWriter, c *serverConfig) {
-	if c.reauthFirst && c.reauthSent.CompareAndSwap(false, true) {
+	if c.reauthAlways || (c.reauthFirst && c.reauthSent.CompareAndSwap(false, true)) {
 		writeJSON(w, http.StatusUnauthorized, map[string]any{
 			"error": map[string]any{"code": "REAUTH_REQUIRED", "message": "device sign-in deadline passed"},
 		})

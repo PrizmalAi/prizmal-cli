@@ -33,7 +33,7 @@ Every launch, in device mode or with a switch key, also filters `CLAUDE_CODE_OAU
 
 A launch inside the last day before the device's seven-day sign-in deadline prints the deadline before the model picker opens. Run `prizmal login --reapprove` to push the deadline back.
 
-A session that is still running when the deadline passes keeps working if a switch key is available: the helper prints that key (from `--api-key`, `$PRIZMAL_SWITCH_KEY` or the config file) in place of the device token, and warns on stderr. Without a switch key, requests fail with "Your apiKeyHelper script is failing". To go back to the device token, run `prizmal login` in any terminal. Claude Code runs the helper again within four minutes, and it prints the new token.
+A session that is still running when the deadline passes keeps working if a switch key is available: the helper prints that key (from `--api-key`, `$PRIZMAL_SWITCH_KEY` or the config file) in place of the device token, and warns on stderr. Without a switch key, the helper exits non-zero and gives the reason on stderr: `error: this device's sign-in expired; run prizmal login to re-approve it`. Claude Code prints that line after its own `apiKeyHelper failed`. It then sends the request with no credential, and it can report "There's an issue with the selected model" for it. The expired sign-in is the cause, and the model is not at fault. To go back to the device token, run `prizmal login` in any terminal. Claude Code runs the helper again within four minutes, and it prints the new token.
 
 ## Extra arguments
 

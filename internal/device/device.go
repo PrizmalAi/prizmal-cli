@@ -360,3 +360,11 @@ func LoadKeyFrom(dir string) (*Key, error) { return loadKeyFrom(dir) }
 // LoadCachedTokenFrom reads the token cache under dir. A missing cache is not an
 // error: a device that never completed enrolment has none.
 func LoadCachedTokenFrom(dir string) (*CachedToken, error) { return loadCachedTokenFrom(dir) }
+
+// SignInExpired reports whether the sign-in deadline the last refresh reported
+// has passed at now. The deadline itself is the first expired instant, the
+// reading auth status gives. A cache with no deadline, and no cache at all,
+// never expires this way.
+func (c *CachedToken) SignInExpired(now time.Time) bool {
+	return c != nil && c.ReauthBy != nil && !now.Before(*c.ReauthBy)
+}
