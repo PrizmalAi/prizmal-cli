@@ -331,6 +331,12 @@ func (o *OpenCode) searchDirEnv(model string, models []launch.LaunchModel) []str
 		// mode that plugin is the only credential the launch has.
 		noticeDegraded("web search", "cannot write "+entry)
 	}
+	// OpenCode loads every file in plugin/, so a module an older prizmal
+	// generated and this build no longer writes has to go or it shows as a
+	// failed plugin. The sweep runs whether or not the search write succeeded.
+	for _, err := range sweepStaleOpenCodePlugins(dir, openCodeLivePluginFiles(o.resolvedMajor)) {
+		_, _ = fmt.Fprintf(noticeOut, "prizmal: cannot remove a stale OpenCode plugin: %v\n", err)
+	}
 	env := []string{
 		// childEnv drops any inherited copy of this variable, so the
 		// directory the launch writes the search tool to is the one opencode
