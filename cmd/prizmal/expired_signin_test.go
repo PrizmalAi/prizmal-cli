@@ -221,10 +221,16 @@ func TestAuthTokenFailuresNameTheCauseOnStderr(t *testing.T) {
 	unreachable := "http://" + listener.Addr().String()
 	_ = listener.Close()
 
+	// A switch key stored in the config file is the profile's credential, not
+	// one the operator set for this session. The helper serves the device
+	// sign-in alone, so it fails with the expired sign-in and never prints the
+	// stored key.
 	for _, tc := range []struct {
 		name string
 		// deviceKey and pastDeadlineToken say what the home holds.
 		deviceKey, pastDeadlineToken bool
+		// configSwitchKey, when set, is written as the config file's api_key.
+		configSwitchKey string
 		// stub holds the options of the stub Switch the helper asks. A case
 		// with unreachable set asks an address nothing listens on instead.
 		stub        []stubserver.ServerOption
@@ -236,6 +242,13 @@ func TestAuthTokenFailuresNameTheCauseOnStderr(t *testing.T) {
 			deviceKey: true, pastDeadlineToken: true,
 			stub: []stubserver.ServerOption{stubserver.WithDeviceSignInExpired()},
 			want: []string{"error: " + expiredSignInMessage},
+		},
+		{
+			name:      "cached token past the sign-in deadline, a switch key in the config file",
+			deviceKey: true, pastDeadlineToken: true,
+			configSwitchKey: "sk-example-config",
+			stub:            []stubserver.ServerOption{stubserver.WithDeviceSignInExpired()},
+			want:            []string{"error: " + expiredSignInMessage},
 		},
 		{
 			name:      "the Switch answers REAUTH_REQUIRED",
@@ -279,6 +292,11 @@ func TestAuthTokenFailuresNameTheCauseOnStderr(t *testing.T) {
 				srv := stubserver.NewServer(tc.stub...)
 				t.Cleanup(srv.Close)
 				switchURL = srv.URL
+			}
+			if tc.configSwitchKey != "" {
+				writeJSONFile(t, filepath.Join(home, ".prizmal", "config.json"), map[string]any{
+					"version": 1, "api_key": tc.configSwitchKey,
+				})
 			}
 			exitCode, stdout, stderr := runPrizmalWithHome(t, prizmalBin, home, nil, "auth", "token", "--url", switchURL)
 			t.Logf("exit %d, stderr: %s", exitCode, strings.TrimSpace(stderr))

@@ -195,3 +195,43 @@ func TestSealedProfileReadsOnlyItsOwnKey(t *testing.T) {
 		t.Fatalf("APIKeySource = %q, want none", got)
 	}
 }
+
+// ExplicitAPIKey returns only the switch key the operator set for this process
+// on --api-key or in $PRIZMAL_SWITCH_KEY. The config file's api_key, a key
+// pasted at the sign-in picker and a named profile's key are stored
+// credentials and never resolve here.
+func TestExplicitAPIKeyLeavesOutStoredCredentials(t *testing.T) {
+	cases := []struct {
+		name              string
+		flag, env, config string
+		pasted            string
+		sealed            bool
+		wantKey           string
+		wantSource        KeySource
+	}{
+		{name: "nothing set", wantSource: KeySourceNone},
+		{name: "config only", config: "sk-config", wantSource: KeySourceNone},
+		{name: "pasted only", pasted: "sk-pasted", wantSource: KeySourceNone},
+		{name: "env only", env: "sk-env", wantKey: "sk-env", wantSource: KeySourceEnv},
+		{name: "flag only", flag: "sk-flag", wantKey: "sk-flag", wantSource: KeySourceFlag},
+		{name: "env outranks config", env: "sk-env", config: "sk-config", wantKey: "sk-env", wantSource: KeySourceEnv},
+		{name: "flag outranks env and config", flag: "sk-flag", env: "sk-env", config: "sk-config", wantKey: "sk-flag", wantSource: KeySourceFlag},
+		{name: "pasted outranks env", pasted: "sk-pasted", env: "sk-env", wantSource: KeySourceNone},
+		{name: "sealed profile reads neither", flag: "sk-flag", env: "sk-env", config: "sk-profile", sealed: true, wantSource: KeySourceNone},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resetSources(t)
+			t.Setenv(KeyEnvVar, tc.env)
+			SetAPIKey(tc.flag)
+			SetPastedAPIKey(tc.pasted)
+			SetConfigAPIKey(tc.config)
+			SetSealed(tc.sealed)
+			t.Cleanup(func() { SetSealed(false) })
+			got, src := ExplicitAPIKey()
+			if got != tc.wantKey || src != tc.wantSource {
+				t.Fatalf("ExplicitAPIKey() = %q from %q, want %q from %q", got, src, tc.wantKey, tc.wantSource)
+			}
+		})
+	}
+}
