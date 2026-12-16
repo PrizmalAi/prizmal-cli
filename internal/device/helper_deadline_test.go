@@ -21,6 +21,35 @@ func pastDeadlineCache(now time.Time) *CachedToken {
 	}
 }
 
+// expiredSignInSwitch answers every refresh as a Switch whose record of the
+// device's sign-in expired, and counts the refreshes it received.
+func expiredSignInSwitch(t *testing.T) (url string, refreshes *atomic.Int32) {
+	t.Helper()
+	refreshes = &atomic.Int32{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		refreshes.Add(1)
+		reauthRequired(w)
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL, refreshes
+}
+
+// helperTokenWithCache runs HelperToken for a new device key against the Switch
+// at url, with cached as what the token cache holds. The wait for the refresh
+// throttle returns at once.
+func helperTokenWithCache(t *testing.T, url string, now time.Time, cached *CachedToken) (string, *CachedToken, error) {
+	t.Helper()
+	key, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return HelperToken(NewClient(url), key, now, TokenCache{
+		Dir:   t.TempDir(),
+		Load:  func() *CachedToken { return cached },
+		Sleep: func(time.Duration) {},
+	})
+}
+
 // TestHelperAsksTheSwitchOnceTheSignInDeadlinePassed is the launch that ran on
 // an expired sign-in. The cached token had most of its life left, so the helper
 // printed it without a refresh, and the harness started with a credential that
@@ -29,17 +58,8 @@ func pastDeadlineCache(now time.Time) *CachedToken {
 func TestHelperAsksTheSwitchOnceTheSignInDeadlinePassed(t *testing.T) {
 	now := time.Date(2026, 9, 25, 12, 0, 0, 0, time.UTC)
 
-	var refreshes atomic.Int32
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		refreshes.Add(1)
-		w.WriteHeader(http.StatusUnauthorized)
-		_, _ = w.Write([]byte(`{"error":{"code":"REAUTH_REQUIRED"}}`))
-	}))
-	defer srv.Close()
-
-	key, _ := GenerateKey()
-	got, _, err := HelperToken(NewClient(srv.URL), key, now,
-		TokenCache{Dir: t.TempDir(), Load: func() *CachedToken { return pastDeadlineCache(now) }})
+	url, refreshes := expiredSignInSwitch(t)
+	got, _, err := helperTokenWithCache(t, url, now, pastDeadlineCache(now))
 	if !errors.Is(err, ErrReauthRequired) {
 		t.Fatalf("token = %q, err = %v; want ErrReauthRequired and no token", got, err)
 	}
@@ -64,9 +84,7 @@ func TestHelperPastTheDeadlineTakesTheTokenOfAReapprovedDevice(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	key, _ := GenerateKey()
-	got, ct, err := HelperToken(NewClient(srv.URL), key, now,
-		TokenCache{Dir: t.TempDir(), Load: func() *CachedToken { return pastDeadlineCache(now) }})
+	got, ct, err := helperTokenWithCache(t, srv.URL, now, pastDeadlineCache(now))
 	if err != nil {
 		t.Fatalf("HelperToken: %v", err)
 	}
@@ -98,12 +116,7 @@ func TestHelperPastTheDeadlineNeverPrintsTheCachedToken(t *testing.T) {
 			}))
 			defer srv.Close()
 
-			key, _ := GenerateKey()
-			got, _, err := HelperToken(NewClient(srv.URL), key, now, TokenCache{
-				Dir:   t.TempDir(),
-				Load:  func() *CachedToken { return pastDeadlineCache(now) },
-				Sleep: func(time.Duration) {},
-			})
+			got, _, err := helperTokenWithCache(t, srv.URL, now, pastDeadlineCache(now))
 			if !errors.Is(err, ErrReauthRequired) {
 				t.Fatalf("token = %q, err = %v; want ErrReauthRequired", got, err)
 			}
@@ -122,9 +135,7 @@ func TestHelperPastTheDeadlineWithNoSwitchReportsTheExpiredSignIn(t *testing.T) 
 	url := srv.URL
 	srv.Close()
 
-	key, _ := GenerateKey()
-	got, _, err := HelperToken(NewClient(url), key, now,
-		TokenCache{Dir: t.TempDir(), Load: func() *CachedToken { return pastDeadlineCache(now) }})
+	got, _, err := helperTokenWithCache(t, url, now, pastDeadlineCache(now))
 	if !errors.Is(err, ErrReauthRequired) || got != "" {
 		t.Fatalf("token = %q, err = %v; want ErrReauthRequired and no token", got, err)
 	}
@@ -151,17 +162,8 @@ func TestSignInExpiredAtTheDeadline(t *testing.T) {
 				t.Fatalf("SignInExpired = %v, want %v", got, tc.want)
 			}
 
-			var refreshes atomic.Int32
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				refreshes.Add(1)
-				w.WriteHeader(http.StatusUnauthorized)
-				_, _ = w.Write([]byte(`{"error":{"code":"REAUTH_REQUIRED"}}`))
-			}))
-			defer srv.Close()
-
-			key, _ := GenerateKey()
-			got, _, err := HelperToken(NewClient(srv.URL), key, now,
-				TokenCache{Dir: t.TempDir(), Load: func() *CachedToken { return cached }})
+			url, refreshes := expiredSignInSwitch(t)
+			got, _, err := helperTokenWithCache(t, url, now, cached)
 			if tc.want {
 				if !errors.Is(err, ErrReauthRequired) || got != "" {
 					t.Fatalf("token = %q, err = %v; want ErrReauthRequired and no token", got, err)

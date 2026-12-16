@@ -246,70 +246,63 @@ func TestAuthTokenFailuresNameTheCauseOnStderr(t *testing.T) {
 
 	for _, tc := range []struct {
 		name string
-		// sandbox returns the home and the Switch URL the helper runs against.
-		sandbox func(t *testing.T) (home, switchURL string)
-		want    []string
+		// deviceKey and pastDeadlineToken say what the home holds.
+		deviceKey, pastDeadlineToken bool
+		// stub holds the options of the stub Switch the helper asks. A case
+		// with unreachable set asks an address nothing listens on instead.
+		stub        []stubserver.ServerOption
+		unreachable bool
+		want        []string
 	}{
 		{
-			name: "cached token past the sign-in deadline",
-			sandbox: func(t *testing.T) (string, string) {
-				home, url, _ := expiredSignInSandbox(t)
-				return home, url
-			},
+			name:      "cached token past the sign-in deadline",
+			deviceKey: true, pastDeadlineToken: true,
+			stub: []stubserver.ServerOption{stubserver.WithDeviceSignInExpired()},
 			want: []string{"sign-in expired", "prizmal login"},
 		},
 		{
-			name: "the Switch answers REAUTH_REQUIRED",
-			sandbox: func(t *testing.T) (string, string) {
-				home := t.TempDir()
-				writeDeviceKey(t, home)
-				srv := stubserver.NewServer(stubserver.WithDeviceSignInExpired())
-				t.Cleanup(srv.Close)
-				return home, srv.URL
-			},
-			want: []string{"sign-in expired", "prizmal login"},
+			name:      "the Switch answers REAUTH_REQUIRED",
+			deviceKey: true,
+			stub:      []stubserver.ServerOption{stubserver.WithDeviceSignInExpired()},
+			want:      []string{"sign-in expired", "prizmal login"},
 		},
 		{
-			name: "revoked device",
-			sandbox: func(t *testing.T) (string, string) {
-				home := t.TempDir()
-				writeDeviceKey(t, home)
-				srv := stubserver.NewServer(stubserver.WithDeviceRevokedFirst())
-				t.Cleanup(srv.Close)
-				return home, srv.URL
-			},
-			want: []string{"revoked", "prizmal login"},
+			name:      "revoked device",
+			deviceKey: true,
+			stub:      []stubserver.ServerOption{stubserver.WithDeviceRevokedFirst()},
+			want:      []string{"revoked", "prizmal login"},
 		},
 		{
-			name: "device the Switch does not know",
-			sandbox: func(t *testing.T) (string, string) {
-				home := t.TempDir()
-				writeDeviceKey(t, home)
-				srv := stubserver.NewServer()
-				t.Cleanup(srv.Close)
-				return home, srv.URL
-			},
-			want: []string{"not authorized", "prizmal login"},
+			name:      "device the Switch does not know",
+			deviceKey: true,
+			want:      []string{"not authorized", "prizmal login"},
 		},
 		{
-			name: "no device key",
-			sandbox: func(t *testing.T) (string, string) {
-				return t.TempDir(), unreachable
-			},
-			want: []string{"no device key", "prizmal login"},
+			name:        "no device key",
+			unreachable: true,
+			want:        []string{"no device key", "prizmal login"},
 		},
 		{
-			name: "Switch that cannot be reached",
-			sandbox: func(t *testing.T) (string, string) {
-				home := t.TempDir()
-				writeDeviceKey(t, home)
-				return home, unreachable
-			},
-			want: []string{"refresh device token"},
+			name:        "Switch that cannot be reached",
+			deviceKey:   true,
+			unreachable: true,
+			want:        []string{"refresh device token"},
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			home, switchURL := tc.sandbox(t)
+			home := t.TempDir()
+			if tc.deviceKey {
+				writeDeviceKey(t, home)
+			}
+			if tc.pastDeadlineToken {
+				writePastDeadlineToken(t, home)
+			}
+			switchURL := unreachable
+			if !tc.unreachable {
+				srv := stubserver.NewServer(tc.stub...)
+				t.Cleanup(srv.Close)
+				switchURL = srv.URL
+			}
 			exitCode, stdout, stderr := runPrizmalWithHome(t, prizmalBin, home, nil, "auth", "token", "--url", switchURL)
 			t.Logf("exit %d, stderr: %s", exitCode, strings.TrimSpace(stderr))
 			if exitCode == 0 {
