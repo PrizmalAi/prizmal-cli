@@ -38,32 +38,10 @@ func writePastDeadlineToken(t *testing.T, home string) {
 	}
 }
 
-// A launch with no terminal and no switch key stops on a cached token whose
-// sign-in deadline passed. The token had most of its life left, so the launch
-// used to take it without asking the Switch, enter device mode and start the
-// harness on a credential the helper could not renew.
-func TestEnterDeviceModeStopsOnACachedTokenPastTheSignInDeadline(t *testing.T) {
-	home := useTempHome(t)
-	resetDeviceModeState(t)
-	writeDeviceKey(t, home)
-	writePastDeadlineToken(t, home)
-	useExpiredSwitch(t)
-
-	err := enterDeviceModeWith(false, noPicker(t), scriptedReader(""), noBrowser(t))
-	if err == nil || err.Error() != expiredSignInMessage {
-		t.Fatalf("enterDeviceMode: %v, want %q", err, expiredSignInMessage)
-	}
-	if envconfig.DeviceMode() {
-		t.Error("device mode is on after the launch stopped")
-	}
-	if got := envconfig.APIKey(); got != "" {
-		t.Errorf("the launch holds a credential after it stopped")
-	}
-}
-
-// On a terminal the same cache opens the Sign in picker, as a refused refresh
-// does, and the browser row carries the launch on the token the retried refresh
-// returns.
+// On a terminal a cached token whose sign-in deadline passed opens the Sign in
+// picker, as a refused refresh does, and the browser row carries the launch on
+// the token the retried refresh returns. The token had most of its life left,
+// so the launch used to take it without asking the Switch.
 func TestEnterDeviceModeCachedTokenPastTheDeadlineShowsSignInPicker(t *testing.T) {
 	home := useTempHome(t)
 	resetDeviceModeState(t)
@@ -163,8 +141,7 @@ func expiredSignInSandbox(t *testing.T) (home, switchURL string, refreshes *atom
 func runPrizmalWithHome(t *testing.T, prizmalBin, home string, extraEnv []string, args ...string) (exitCode int, stdout, stderr string) {
 	t.Helper()
 	cmd := exec.Command(prizmalBin, args...)
-	cmd.Stdin = nil
-	cmd.Env = append(append(homeEnv(home), "PATH="+os.Getenv("PATH"), "PRIZMAL_ENV=testing"), extraEnv...)
+	cmd.Env = append(prizmalChildEnv(home, os.Getenv("PATH")), extraEnv...)
 	var out, errOut strings.Builder
 	cmd.Stdout = &out
 	cmd.Stderr = &errOut
@@ -258,13 +235,13 @@ func TestAuthTokenFailuresNameTheCauseOnStderr(t *testing.T) {
 			name:      "cached token past the sign-in deadline",
 			deviceKey: true, pastDeadlineToken: true,
 			stub: []stubserver.ServerOption{stubserver.WithDeviceSignInExpired()},
-			want: []string{"sign-in expired", "prizmal login"},
+			want: []string{"error: " + expiredSignInMessage},
 		},
 		{
 			name:      "the Switch answers REAUTH_REQUIRED",
 			deviceKey: true,
 			stub:      []stubserver.ServerOption{stubserver.WithDeviceSignInExpired()},
-			want:      []string{"sign-in expired", "prizmal login"},
+			want:      []string{"error: " + expiredSignInMessage},
 		},
 		{
 			name:      "revoked device",

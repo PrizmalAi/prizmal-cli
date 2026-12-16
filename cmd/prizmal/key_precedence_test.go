@@ -3,8 +3,6 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -13,20 +11,7 @@ import (
 // $PRIZMAL_SWITCH_KEY exported, the case the environment variable exists for.
 func runPrizmalWithEnvKey(t *testing.T, prizmalBin, home, envKey string, args ...string) (int, string, string) {
 	t.Helper()
-	cmd := exec.Command(prizmalBin, args...)
-	cmd.Env = append(prizmalChildEnv(home, os.Getenv("PATH")), "PRIZMAL_SWITCH_KEY="+envKey)
-	var stdout, stderr strings.Builder
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	exitCode := 0
-	if err := cmd.Run(); err != nil {
-		exitErr, ok := err.(*exec.ExitError)
-		if !ok {
-			t.Fatalf("failed to run prizmal: %v", err)
-		}
-		exitCode = exitErr.ExitCode()
-	}
-	return exitCode, stdout.String(), stderr.String()
+	return runPrizmalWithHome(t, prizmalBin, home, []string{"PRIZMAL_SWITCH_KEY=" + envKey}, args...)
 }
 
 // An exported $PRIZMAL_SWITCH_KEY outranks the config file's api_key, the way

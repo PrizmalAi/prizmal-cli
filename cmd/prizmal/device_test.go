@@ -735,7 +735,9 @@ func TestEnterDeviceModeExpiredSignInPastedKeyCarriesTheLaunch(t *testing.T) {
 // The launch stops with the expired sign-in message when nobody chooses a
 // credential: an empty answer at the key prompt, a backed-out picker even with
 // a switch key at hand, and no terminal with no switch key. None of them
-// writes a config file.
+// writes a config file. A cached token with life left changes nothing once its
+// sign-in deadline has passed: the launch used to take that token without
+// asking the Switch and start the harness on it.
 func TestEnterDeviceModeExpiredSignInStops(t *testing.T) {
 	for _, tc := range []struct {
 		name        string
@@ -743,15 +745,21 @@ func TestEnterDeviceModeExpiredSignInStops(t *testing.T) {
 		configKey   string
 		pick        func(t *testing.T) menuPicker
 		answer      string
+		// cachedToken leaves a token cache past its sign-in deadline.
+		cachedToken bool
 	}{
-		{"empty paste", true, "", func(*testing.T) menuPicker { p, _ := pickerReturns("key"); return p }, "\n"},
-		{"picker backed out", true, "sk-fallback-from-config", func(*testing.T) menuPicker { return menuCancelled }, ""},
-		{"no terminal and no switch key", false, "", noPicker, ""},
+		{"empty paste", true, "", func(*testing.T) menuPicker { p, _ := pickerReturns("key"); return p }, "\n", false},
+		{"picker backed out", true, "sk-fallback-from-config", func(*testing.T) menuPicker { return menuCancelled }, "", false},
+		{"no terminal and no switch key", false, "", noPicker, "", false},
+		{"cached token past its sign-in deadline", false, "", noPicker, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			home := useTempHome(t)
 			resetDeviceModeState(t)
 			writeDeviceKey(t, home)
+			if tc.cachedToken {
+				writePastDeadlineToken(t, home)
+			}
 			envconfig.SetConfigAPIKey(tc.configKey)
 			useExpiredSwitch(t)
 
