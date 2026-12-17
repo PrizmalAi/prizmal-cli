@@ -414,10 +414,9 @@ func cmdLogin(cmd *cobra.Command, _ []string) error {
 }
 
 // cmdAuthToken is `prizmal auth token`, the Claude Code apiKeyHelper. It prints
-// one credential on stdout and nothing else: the device token, or the switch
-// key once the sign-in deadline has passed: Claude Code captures stdout and
-// rejects anything that is not a single printable-ASCII line within its size
-// limit. Every diagnostic goes to stderr.
+// one credential on stdout and nothing else: one device token. Claude Code
+// captures stdout and rejects anything that is not a single printable-ASCII
+// line within its size limit. Every diagnostic goes to stderr.
 //
 // A failure exits non-zero with its cause and its fix on stderr. A harness
 // that gets no credential sends the request anyway and reports whatever the
@@ -425,6 +424,14 @@ func cmdLogin(cmd *cobra.Command, _ []string) error {
 // reason appears: Claude Code blamed the selected model for a sign-in that had
 // expired, because the helper had said only "run prizmal login". The command
 // returns every failure as a helperError, which main prints as plain text.
+//
+// The helper answers for the device sign-in alone, with one exception: a
+// switch key the operator set for the session itself, on --api-key or in
+// $PRIZMAL_SWITCH_KEY, keeps a running session alive past the sign-in deadline
+// and is printed with a warning on stderr. The config file's api_key is the
+// profile's stored credential, which the device login outranks at launch, and
+// it never stands in for the device token: the helper names the expired sign-in
+// and exits non-zero instead, as it does for every other refusal.
 func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 	flagURL, _ := cmd.Flags().GetString("url")
 	flagKey, _ := cmd.Flags().GetString("api-key")
@@ -477,18 +484,23 @@ func cmdAuthToken(cmd *cobra.Command, _ []string) error {
 	token, _, err := device.HelperToken(client, key, time.Now(), device.TokenCache{Dir: dir, Load: loadCachedToken})
 	if err != nil {
 		// A running session cannot restart when the device's sign-in deadline
-		// passes, so the helper falls back the way the launcher does: a
-		// switch key from a flag, $PRIZMAL_SWITCH_KEY or the config file keeps
-		// the session alive. The warning goes to stderr, because stdout
-		// carries the credential and nothing else. Run prizmal login to go
-		// back to the device token; Claude Code runs this helper again on its
-		// next refresh.
+		// passes, so the helper falls back the way the launcher does when the
+		// operator set a switch key for this session, on --api-key or in
+		// $PRIZMAL_SWITCH_KEY: that key keeps the session alive. The warning
+		// goes to stderr, because stdout carries the credential and nothing
+		// else. Run prizmal login to go back to the device token; Claude Code
+		// runs this helper again on its next refresh.
+		//
+		// The config file's api_key is not such a key. It is the profile's
+		// stored default, which the device login outranks at launch, so
+		// printing it in place of the device token would run the session on a
+		// durable key beside an expired sign-in nothing re-approved.
 		//
 		// Only the sign-in deadline falls back to a switch key: a revoked or
 		// unknown device keeps failing closed. A throttle, an outage or an
 		// unreachable switch is not a verdict, and the helper has already
 		// printed the unexpired cached token for those when it held one.
-		if fallback, src := envconfig.APIKey(), envconfig.APIKeySource(); errors.Is(err, device.ErrReauthRequired) && fallback != "" && device.ValidHelperOutput(fallback) {
+		if fallback, src := envconfig.ExplicitAPIKey(); errors.Is(err, device.ErrReauthRequired) && fallback != "" && device.ValidHelperOutput(fallback) {
 			fmt.Fprintf(os.Stderr, "warning: this device's sign-in deadline passed; using the switch key from %s instead. Run prizmal login to sign in again.\n", src)
 			_, _ = fmt.Fprintln(os.Stdout, fallback)
 			return nil

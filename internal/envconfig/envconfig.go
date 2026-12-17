@@ -249,6 +249,22 @@ func APIKeySource() KeySource {
 	return source
 }
 
+// ExplicitAPIKey returns the switch key the operator set for this process, on
+// --api-key or in $PRIZMAL_SWITCH_KEY, and names which of the two set it. It
+// returns nothing and KeySourceNone when neither did.
+//
+// It leaves out every stored credential: the config file's api_key, a key
+// pasted at the sign-in picker and a named profile's entry belong to the
+// profile, not to the session. The device token helper falls back to this key
+// when the sign-in deadline has passed, and never to a stored one.
+func ExplicitAPIKey() (string, KeySource) {
+	k, source := resolveAPIKey()
+	if source == KeySourceFlag || source == KeySourceEnv {
+		return k, source
+	}
+	return "", KeySourceNone
+}
+
 func resolveAPIKey() (string, KeySource) {
 	mu.RLock()
 	flag, pasted, cfg, devTok, dev := keyOverride, pastedKey, configKey, deviceToken, deviceMode

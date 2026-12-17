@@ -60,9 +60,16 @@ func writeDeviceKey(t *testing.T, home string) *device.Key {
 // apiKeyHelper string does.
 func runAuthToken(t *testing.T, urlFlag string) (string, error) {
 	t.Helper()
+	return runAuthTokenArgs(t, "--url", urlFlag)
+}
+
+// runAuthTokenArgs runs `auth token` with the given arguments and returns what
+// it printed on stdout and its error.
+func runAuthTokenArgs(t *testing.T, args ...string) (string, error) {
+	t.Helper()
 	cmds := deviceCommands()
 	auth := cmds[1]
-	auth.SetArgs([]string{"token", "--url", urlFlag})
+	auth.SetArgs(append([]string{"token"}, args...))
 	return captureStdout(t, func() error { return auth.Execute() })
 }
 
@@ -151,14 +158,78 @@ func TestAuthTokenReauthRequiredSaysRunLogin(t *testing.T) {
 }
 
 // A running session cannot start over when the 7-day sign-in deadline passes,
-// so the helper does what the launcher does at launch: with a switch key in
-// hand, it prints that key and Claude Code keeps working. The warning goes to
-// stderr, where the helper's diagnostics belong.
+// so the helper does what the launcher does at launch: with a switch key the
+// operator set for this session, on --api-key or in $PRIZMAL_SWITCH_KEY, it
+// prints that key and Claude Code keeps working. The warning goes to stderr,
+// where the helper's diagnostics belong.
 func TestAuthTokenFallsBackToSwitchKeyWhenReauthRequired(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		// set installs the explicit key and returns the helper's arguments and
+		// the key it should print.
+		set func(t *testing.T, switchURL string) (args []string, want string)
+	}{
+		{"$PRIZMAL_SWITCH_KEY", func(t *testing.T, _ string) ([]string, string) {
+			t.Setenv(envconfig.KeyEnvVar, "sk-fallback-from-env")
+			return nil, "sk-fallback-from-env"
+		}},
+		{"--api-key", func(t *testing.T, switchURL string) ([]string, string) {
+			return []string{"--url", switchURL, "--api-key", "sk-fallback-from-flag"}, "sk-fallback-from-flag"
+		}},
+		{"$PRIZMAL_SWITCH_KEY outranks the config key", func(t *testing.T, _ string) ([]string, string) {
+			t.Setenv(envconfig.KeyEnvVar, "sk-fallback-from-env")
+			envconfig.SetConfigAPIKey("sk-stored-in-config")
+			return nil, "sk-fallback-from-env"
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			home := useTempHome(t)
+			t.Cleanup(func() {
+				envconfig.SetAPIKey("")
+				envconfig.SetConfigAPIKey("")
+			})
+			writeDeviceKey(t, home)
+			envconfig.SetAPIKey("")
+			envconfig.SetConfigAPIKey("")
+
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":{"code":"REAUTH_REQUIRED"}}`))
+			}))
+			defer srv.Close()
+
+			args, want := tc.set(t, srv.URL)
+			if args == nil {
+				args = []string{"--url", srv.URL}
+			}
+			out, err := runAuthTokenArgs(t, args...)
+			if err != nil {
+				t.Fatalf("auth token: %v, want the switch key as the fallback", err)
+			}
+			if strings.TrimSpace(out) != want {
+				t.Fatalf("stdout = %q, want the switch key and nothing else", out)
+			}
+		})
+	}
+}
+
+// The config file's api_key is the profile's stored credential, not a key the
+// operator set for this session, and the device login outranks it at launch.
+// Once the Switch refuses the refresh as an expired sign-in, the helper prints
+// nothing on stdout and names the expired sign-in rather than printing the
+// stored key.
+func TestAuthTokenExpiredSignInIsNotAnsweredByTheConfigKey(t *testing.T) {
 	home := useTempHome(t)
+	t.Cleanup(func() {
+		envconfig.SetAPIKey("")
+		envconfig.SetConfigAPIKey("")
+	})
 	writeDeviceKey(t, home)
-	t.Setenv(envconfig.KeyEnvVar, "sk-fallback-from-env")
 	envconfig.SetAPIKey("")
+	envconfig.SetConfigAPIKey("")
+	writeJSONFile(t, filepath.Join(home, ".prizmal", "config.json"), map[string]any{
+		"version": 1, "api_key": "sk-fallback-from-config",
+	})
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
@@ -167,16 +238,16 @@ func TestAuthTokenFallsBackToSwitchKeyWhenReauthRequired(t *testing.T) {
 	defer srv.Close()
 
 	out, err := runAuthToken(t, srv.URL)
-	if err != nil {
-		t.Fatalf("auth token: %v, want the switch key as the fallback", err)
+	if err == nil || err.Error() != expiredSignInMessage {
+		t.Fatalf("stdout = %q, err = %v; want %q", out, err, expiredSignInMessage)
 	}
-	if strings.TrimSpace(out) != "sk-fallback-from-env" {
-		t.Fatalf("stdout = %q, want the switch key and nothing else", out)
+	if out != "" {
+		t.Fatalf("stdout = %q, want nothing: the harness reads it as the credential", out)
 	}
 }
 
-// The fallback never invents a credential: with no switch key anywhere, the
-// helper still fails and says to sign in.
+// The fallback never invents a credential: with no explicit switch key, a
+// refused sign-in still fails and says to sign in.
 func TestAuthTokenFallbackNeedsASwitchKey(t *testing.T) {
 	home := useTempHome(t)
 	writeDeviceKey(t, home)
@@ -514,9 +585,9 @@ func TestWarnReauthDeadline(t *testing.T) {
 	}
 }
 
-// Only the sign-in deadline falls back. A device the admin revoked answers
-// 401 NOT_AUTHORIZED, and the helper must fail rather than put the static key
-// in its place.
+// A switch key set beside the device login never answers a refused refresh. A
+// device the admin revoked answers 401 NOT_AUTHORIZED, and the helper must
+// fail rather than put the static key in its place.
 func TestAuthTokenDoesNotFallBackForARevokedDevice(t *testing.T) {
 	home := useTempHome(t)
 	writeDeviceKey(t, home)

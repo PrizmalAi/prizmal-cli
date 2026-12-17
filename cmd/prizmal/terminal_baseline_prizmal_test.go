@@ -341,16 +341,16 @@ var prizmalBaselineCases = []baselineCase{
 		args:  []string{"auth", "token"},
 		steps: []baselineStep{{waitFor: "run prizmal login"}},
 	},
-	// `auth token` on a device whose sign-in expired, with no switch key to
-	// fall back to: the stub refuses the refresh, and the helper names the
-	// cause and the fix in one plain line. A harness prints that line inside
-	// its own helper-failed message.
+	// `auth token` on a device whose sign-in expired, on a machine whose config
+	// file also holds a switch key: the stub refuses the refresh, and the
+	// helper names the cause and the fix in one plain line rather than
+	// printing the key. A harness prints that line inside its own
+	// helper-failed message.
 	{
 		name: "auth-token-expired-100x30", cols: 100, rows: 30,
 		args:              []string{"auth", "token"},
 		deviceKey:         true,
 		deviceReauthFirst: true,
-		configExtra:       map[string]any{"api_key": nil},
 		steps:             []baselineStep{{waitFor: "[prizmal exited 1]"}},
 	},
 	// `auth status` on an approved device: the deadline line a script reads,
