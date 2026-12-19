@@ -40,6 +40,17 @@ func launchArgsForTest(t *testing.T, own string, extra []string) []string {
 	return args
 }
 
+// onlySettingsValue returns the one --settings value Claude Code would read,
+// and fails when the launch passes none or more than one.
+func onlySettingsValue(t *testing.T, args []string) string {
+	t.Helper()
+	values := settingsValues(t, args)
+	if len(values) != 1 {
+		t.Fatalf("got %d --settings arguments, want exactly 1: %v", len(values), args)
+	}
+	return values[0]
+}
+
 // settingsValues returns every --settings value Claude Code would read, which
 // stops at the first -- because everything after it is positional.
 func settingsValues(t *testing.T, args []string) []string {
@@ -151,11 +162,8 @@ func TestClaudeLaunchPassesOneSettingsArgument(t *testing.T) {
 				}
 			}
 
-			values := settingsValues(t, args)
-			if len(values) != 1 {
-				t.Fatalf("got %d --settings arguments, want exactly 1: %v", len(values), args)
-			}
-			settings := settingsJSONFrom(t, values[0])
+			value := onlySettingsValue(t, args)
+			settings := settingsJSONFrom(t, value)
 			if !tc.caller {
 				if settings != own {
 					t.Fatalf("the launch's settings changed with no caller settings:\n got: %s\nwant: %s", settings, own)
@@ -196,19 +204,13 @@ func TestClaudeLaunchKeepsCallerSettingsOffTheCommandLine(t *testing.T) {
 		}
 	}
 
-	values := settingsValues(t, args)
-	if len(values) != 1 {
-		t.Fatalf("got %d --settings arguments, want exactly 1: %v", len(values), args)
-	}
-	settingsPath := values[0]
+	value := onlySettingsValue(t, args)
+	settingsPath := value
 	if strings.HasPrefix(strings.TrimSpace(settingsPath), "{") {
 		t.Fatalf("the merged settings are inline in argv: %q", settingsPath)
 	}
 	if base := filepath.Base(settingsPath); !strings.HasPrefix(base, "prizmal-claude-settings-") {
 		t.Errorf("the merged settings file is called %q, want a prizmal-claude-settings name", base)
-	}
-	if !strings.HasPrefix(settingsPath, os.TempDir()) {
-		t.Errorf("the merged settings live in %q, want the temporary directory", settingsPath)
 	}
 	info, err := os.Stat(settingsPath)
 	if err != nil {
@@ -232,6 +234,52 @@ func TestClaudeLaunchKeepsCallerSettingsOffTheCommandLine(t *testing.T) {
 	}
 }
 
+// Claude Code 2.1.353 refuses to start an interactive session in a folder it
+// does not trust when an option follows a path inside the system temporary
+// directory: it reads the path as a file name a shell wildcard may have
+// expanded. The merged settings file therefore lives in prizmal's folder in
+// the user cache directory, never in the temporary directory, so the options
+// after --settings, such as --model, --mcp-config and --resume, still start
+// the session.
+func TestClaudeLaunchKeepsMergedSettingsOutOfTheTempDir(t *testing.T) {
+	temp := t.TempDir()
+	cache := t.TempDir()
+	for _, name := range []string{"TMPDIR", "TEMP", "TMP"} {
+		t.Setenv(name, temp)
+	}
+	// os.UserCacheDir reads HOME on macOS, XDG_CACHE_HOME on Linux and
+	// LocalAppData on Windows, so all three point at a folder this test owns.
+	t.Setenv("HOME", cache)
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LocalAppData", cache)
+	userCache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatalf("UserCacheDir: %v", err)
+	}
+	want := filepath.Join(userCache, "prizmal")
+
+	path := writeSettingsFile(t, `{"theme":"dark"}`)
+	args := launchArgsForTest(t, launchSettingsJSONForTest(t), []string{"--settings", path, "--resume", "abc"})
+
+	value := onlySettingsValue(t, args)
+	settingsPath := value
+	if strings.HasPrefix(settingsPath, os.TempDir()) {
+		t.Errorf("the merged settings live in the temporary directory %q, where Claude Code refuses the options after them", settingsPath)
+	}
+	if dir := filepath.Dir(settingsPath); dir != want {
+		t.Errorf("the merged settings live in %q, want %q", dir, want)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(want)
+		if err != nil {
+			t.Fatalf("stat the settings folder: %v", err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o700 {
+			t.Errorf("the settings folder is mode %#o, want 0700", perm)
+		}
+	}
+}
+
 // A key both sides set keeps the launch's value. Without the apiKeyHelper and
 // the model settings the launch cannot authenticate and cannot route, so the
 // caller's value only ever adds keys the launch does not state.
@@ -241,11 +289,8 @@ func TestClaudeLaunchSettingsMergeKeepsTheLaunchsOwnKeys(t *testing.T) {
 	path := writeSettingsFile(t, `{"model":"caller-model","apiKeyHelper":"echo caller-key","modelPicker":{"replaceBuiltInOptions":false,"options":[]},"statusLine":{"type":"command","command":"echo hi"}}`)
 
 	args := launchArgsForTest(t, own, []string{"--settings=" + path})
-	values := settingsValues(t, args)
-	if len(values) != 1 {
-		t.Fatalf("got %d --settings arguments, want exactly 1: %v", len(values), args)
-	}
-	got := decodeSettings(t, settingsJSONFrom(t, values[0]))
+	value := onlySettingsValue(t, args)
+	got := decodeSettings(t, settingsJSONFrom(t, value))
 
 	if got["model"] != ownSettings["model"] {
 		t.Errorf("model = %v, want the launch's %v", got["model"], ownSettings["model"])
@@ -268,11 +313,8 @@ func TestClaudeLaunchSettingsMergeReadsCallerSettingsInOrder(t *testing.T) {
 	first := writeSettingsFile(t, `{"theme":"dark","first":true}`)
 
 	args := launchArgsForTest(t, launchSettingsJSONForTest(t), []string{"--settings", first, "--settings", `{"theme":"light","second":true}`})
-	values := settingsValues(t, args)
-	if len(values) != 1 {
-		t.Fatalf("got %d --settings arguments, want exactly 1: %v", len(values), args)
-	}
-	got := decodeSettings(t, settingsJSONFrom(t, values[0]))
+	value := onlySettingsValue(t, args)
+	got := decodeSettings(t, settingsJSONFrom(t, value))
 	if got["theme"] != "light" {
 		t.Errorf("theme = %v, want the later argument's %q", got["theme"], "light")
 	}
@@ -289,11 +331,8 @@ func TestClaudeLaunchSettingsMergeTreatsAnEmptyObjectAsAnObject(t *testing.T) {
 		"--settings", `{"env":{"CALLER":"1"}}`,
 		"--settings", `{"env":{},"permissions":{}}`,
 	})
-	values := settingsValues(t, args)
-	if len(values) != 1 {
-		t.Fatalf("got %d --settings arguments, want exactly 1: %v", len(values), args)
-	}
-	got := decodeSettings(t, settingsJSONFrom(t, values[0]))
+	value := onlySettingsValue(t, args)
+	got := decodeSettings(t, settingsJSONFrom(t, value))
 	env, _ := got["env"].(map[string]any)
 	if env["CALLER"] != "1" {
 		t.Errorf("env = %v, want the earlier argument's CALLER key kept", env)
@@ -326,11 +365,8 @@ func TestClaudeLaunchSettingsMergeReportsAnUnreadableFile(t *testing.T) {
 func TestClaudeLaunchSettingsMergeExtendsNestedObjects(t *testing.T) {
 	own := `{"model":"m[1m]","env":{"PRIZMAL_OWN":"1"},"modelPicker":{"replaceBuiltInOptions":true}}`
 	args := launchArgsForTest(t, own, []string{"--settings", `{"env":{"CALLER":"1"},"modelPicker":{"replaceBuiltInOptions":false}}`})
-	values := settingsValues(t, args)
-	if len(values) != 1 {
-		t.Fatalf("got %d --settings arguments, want exactly 1: %v", len(values), args)
-	}
-	got := decodeSettings(t, settingsJSONFrom(t, values[0]))
+	value := onlySettingsValue(t, args)
+	got := decodeSettings(t, settingsJSONFrom(t, value))
 	env, _ := got["env"].(map[string]any)
 	if env["PRIZMAL_OWN"] != "1" || env["CALLER"] != "1" {
 		t.Errorf("env = %v, want the launch's and the caller's keys", env)
@@ -362,11 +398,8 @@ func TestClaudeLaunchReturnsACleanupWithoutCallerSettings(t *testing.T) {
 // credential, so they stay on the command line.
 func TestClaudeLaunchWithoutCallerSettingsStaysOnTheCommandLine(t *testing.T) {
 	args := launchArgsForTest(t, launchSettingsJSONForTest(t), []string{"--verbose"})
-	values := settingsValues(t, args)
-	if len(values) != 1 {
-		t.Fatalf("got %d --settings arguments, want exactly 1: %v", len(values), args)
-	}
-	if !strings.HasPrefix(strings.TrimSpace(values[0]), "{") {
-		t.Fatalf("the launch's own settings left the command line for %q", values[0])
+	value := onlySettingsValue(t, args)
+	if !strings.HasPrefix(strings.TrimSpace(value), "{") {
+		t.Fatalf("the launch's own settings left the command line for %q", value)
 	}
 }

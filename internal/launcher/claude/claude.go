@@ -186,11 +186,12 @@ func (c *Claude) Run(model string, models []launch.LaunchModel, args []string) e
 	if err != nil {
 		return err
 	}
-	// The cleanup runs after cmd.Run returns, whatever it returns: a zero
-	// exit, a non-zero one, or a process that never started. The one thing it
-	// cannot run after is a prizmal killed outright, such as by SIGKILL, so
-	// such a launch leaves its merged settings file in the temporary
-	// directory.
+	// The cleanup runs after Claude Code exits, whatever its status: a zero
+	// exit, a non-zero one, or a process that never started. A SIGHUP or
+	// SIGTERM to prizmal goes on to Claude Code, and the cleanup runs once it
+	// has exited. The one thing it cannot run after is a prizmal killed
+	// outright, such as by SIGKILL, so such a launch leaves its merged
+	// settings file in the cache folder.
 	defer cleanup()
 
 	cmd := exec.Command(claudePath, launchArgs...)
@@ -203,7 +204,7 @@ func (c *Claude) Run(model string, models []launch.LaunchModel, args []string) e
 		env = EnsureHelperBaseURL(env, envconfig.BaseURL())
 	}
 	cmd.Env = env
-	return cmd.Run()
+	return launch.RunPassingOnTermination(cmd)
 }
 
 // EnsureHelperBaseURL makes sure the Switch URL this launch resolved is in the
@@ -601,8 +602,8 @@ func claudeLaunchModelName(model string, rows []launch.ModelRow) string {
 // It is one argument on the command line, so it is scoped to the launched
 // process and persists nowhere. Nothing is written to ~/.claude. A caller's
 // settings are merged into it by launchArgs, which moves the merged object to a
-// private temporary file for the session, because the caller's file may hold a
-// credential.
+// private file in the user cache directory for the session, because the
+// caller's file may hold a credential.
 func claudeSettingsJSON(model string, rows []launch.ModelRow) (string, error) {
 	if model == "" {
 		return "", nil
