@@ -207,9 +207,6 @@ func TestClaudeLaunchKeepsCallerSettingsOffTheCommandLine(t *testing.T) {
 	if base := filepath.Base(settingsPath); !strings.HasPrefix(base, "prizmal-claude-settings-") {
 		t.Errorf("the merged settings file is called %q, want a prizmal-claude-settings name", base)
 	}
-	if !strings.HasPrefix(settingsPath, os.TempDir()) {
-		t.Errorf("the merged settings live in %q, want the temporary directory", settingsPath)
-	}
 	info, err := os.Stat(settingsPath)
 	if err != nil {
 		t.Fatalf("stat the merged settings: %v", err)
@@ -229,6 +226,52 @@ func TestClaudeLaunchKeepsCallerSettingsOffTheCommandLine(t *testing.T) {
 	cleanup()
 	if _, err := os.Stat(settingsPath); err == nil {
 		t.Errorf("the launch left %s behind after it ended", settingsPath)
+	}
+}
+
+// Claude Code 2.1.353 refuses to start an interactive session in a folder it
+// does not trust when an option follows a path inside the system temporary
+// directory: it reads the path as a file name a shell wildcard may have
+// expanded. The merged settings file therefore lives in prizmal's folder in
+// the user cache directory, never in the temporary directory, so the options
+// after --settings, such as --model, --mcp-config and --resume, still start
+// the session.
+func TestClaudeLaunchKeepsMergedSettingsOutOfTheTempDir(t *testing.T) {
+	temp := t.TempDir()
+	cache := t.TempDir()
+	for _, name := range []string{"TMPDIR", "TEMP", "TMP"} {
+		t.Setenv(name, temp)
+	}
+	t.Setenv("XDG_CACHE_HOME", cache)
+	t.Setenv("LocalAppData", cache)
+	userCache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatalf("UserCacheDir: %v", err)
+	}
+	want := filepath.Join(userCache, "prizmal")
+
+	path := writeSettingsFile(t, `{"theme":"dark"}`)
+	args := launchArgsForTest(t, launchSettingsJSONForTest(t), []string{"--settings", path, "--resume", "abc"})
+
+	values := settingsValues(t, args)
+	if len(values) != 1 {
+		t.Fatalf("got %d --settings arguments, want exactly 1: %v", len(values), args)
+	}
+	settingsPath := values[0]
+	if strings.HasPrefix(settingsPath, os.TempDir()) {
+		t.Errorf("the merged settings live in the temporary directory %q, where Claude Code refuses the options after them", settingsPath)
+	}
+	if dir := filepath.Dir(settingsPath); dir != want {
+		t.Errorf("the merged settings live in %q, want %q", dir, want)
+	}
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(want)
+		if err != nil {
+			t.Fatalf("stat the settings folder: %v", err)
+		}
+		if perm := info.Mode().Perm(); perm != 0o700 {
+			t.Errorf("the settings folder is mode %#o, want 0700", perm)
+		}
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/PrizmalAi/prizmal-cli/internal/launcher"
@@ -225,13 +226,23 @@ func mergeCallerSettings(settingsJSON string, extra []string) (mergedSettings, [
 // writeMergedSettings writes the merged settings to a file only its owner can
 // read and returns the path.
 //
-// The file is os.CreateTemp's, so it lives in os.TempDir() (TMPDIR, or %TEMP%
-// on Windows) under a prizmal-claude-settings- name, with mode 0600. The
-// temporary directory is the per-user one, so the file is readable by its owner
-// and nobody else; Windows has no POSIX mode and relies on the ACL of that
+// The file is os.CreateTemp's, in mergedSettingsDir, under a
+// prizmal-claude-settings- name, with mode 0600. It is never in the system
+// temporary directory. Claude Code, from 2.1.353, refuses to start an
+// interactive session in a folder it does not trust when any option follows a
+// path inside that directory: it reads the path as a file name a shell wildcard
+// may have expanded, and exits with "Not starting: a file name may have added
+// --model". The launch's --model and the caller's options, such as
+// --mcp-config and --resume, always follow --settings, so a file in the
+// temporary directory stopped every launch that merged a caller's settings.
+// Windows has no POSIX mode and relies on the ACL of the per-user cache
 // directory, which keeps the file to its owner in the same way.
 func writeMergedSettings(settings string) (string, error) {
-	f, err := os.CreateTemp("", "prizmal-claude-settings-*.json")
+	dir, err := mergedSettingsDir()
+	if err != nil {
+		return "", err
+	}
+	f, err := os.CreateTemp(dir, "prizmal-claude-settings-*.json")
 	if err != nil {
 		return "", fmt.Errorf("write the merged Claude Code settings: %w", err)
 	}
@@ -248,20 +259,36 @@ func writeMergedSettings(settings string) (string, error) {
 	return path, nil
 }
 
+// mergedSettingsDir returns prizmal's folder in the user cache directory,
+// created owner-only when it is missing. A home with no cache directory is an
+// error rather than a fall back to the temporary directory, because Claude Code
+// refuses a launch whose settings file is there.
+func mergedSettingsDir() (string, error) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		return "", fmt.Errorf("find a folder for the merged Claude Code settings: %w", err)
+	}
+	dir := filepath.Join(cache, "prizmal")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("create a folder for the merged Claude Code settings: %w", err)
+	}
+	return dir, nil
+}
+
 // launchArgs builds the command line for a launch, and returns the cleanup that
 // removes anything it had to write.
 //
 // When a caller's settings are merged in, the object travels in a private
-// temporary file named by the --settings argument rather than as the argument
+// file named by the --settings argument rather than as the argument
 // itself. The caller's file may hold a credential, and a command line is
 // readable by any process that can list them, so inlining the file's contents
 // would publish what the caller kept private. The file is
-// os.TempDir()/prizmal-claude-settings-*.json, mode 0600, and the returned
+// prizmal-claude-settings-*.json in mergedSettingsDir, mode 0600, and the returned
 // cleanup removes it. Run defers that cleanup around cmd.Run, so the file goes
 // when Claude Code exits with a zero status, when it exits non-zero, and when
 // the process never starts at all. What keeps it past that is a prizmal no
-// program can finish: a SIGKILL or a power loss leaves it in the temporary
-// directory, where it holds the caller's own settings and never a prizmal key.
+// program can finish: a SIGKILL or a power loss leaves it in the cache
+// folder, where it holds the caller's own settings and never a prizmal key.
 //
 // A launch with no caller settings writes no file and keeps its own object on
 // the command line, where it was before: that object holds no credential,
