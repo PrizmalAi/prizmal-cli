@@ -46,6 +46,13 @@ func (k *Kilo) SupportedAPIs() []string {
 
 func (k *Kilo) String() string { return "Kilo Code" }
 
+// ShowsModelList reports that a launch hands Kilo the whole catalog. Kilo's
+// /models lists only the models its provider entry declares, so a launch that
+// declared its own model alone would leave nothing to switch to. The launch
+// names its model with --model and in the config, never by its place in the
+// list.
+func (k *Kilo) ShowsModelList() bool { return true }
+
 // SupportsDeviceMode reports that Kilo can run from an enrolled device. The
 // launch always starts a loopback relay, which refreshes the bearer for each
 // request, so the config carries a per-launch placeholder instead of a key.
@@ -111,7 +118,9 @@ func (k *Kilo) Run(model string, models []launch.LaunchModel, args []string) err
 			costPluginURL = url
 		}
 	}
-	content, err := buildInlineConfigFor(k.api, model, models, costPluginURL)
+	content, err := launch.FitInlineConfig(models, func(models []launch.LaunchModel) (string, error) {
+		return buildInlineConfigFor(k.api, model, models, costPluginURL)
+	})
 	if err != nil {
 		return err
 	}

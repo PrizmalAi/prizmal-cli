@@ -13,6 +13,7 @@ import (
 
 	"github.com/PrizmalAi/prizmal-cli/internal/envconfig"
 	launch "github.com/PrizmalAi/prizmal-cli/internal/launcher"
+	"github.com/PrizmalAi/prizmal-cli/internal/model"
 	"github.com/PrizmalAi/prizmal-cli/internal/stubserver"
 )
 
@@ -56,6 +57,51 @@ func TestOpenCodeInlineConfigNamesOnlyTheLaunchsModels(t *testing.T) {
 		}
 		if _, set := entry.(map[string]any)["family"]; set {
 			t.Errorf("entry %q carries a family, which would make it OpenCode's small model", name)
+		}
+	}
+}
+
+// pinOpenCodeShowsModelList asserts at compile time that OpenCode fills its own
+// picker.
+func pinOpenCodeShowsModelList() bool {
+	var shower launch.ModelListShower = &OpenCode{}
+	return shower.ShowsModelList()
+}
+
+// The launch hands OpenCode the tenant's whole list, each entry with its own
+// reasoning flag, and the config still selects the launch's model.
+func TestOpenCodeListsTheCatalogAndSelectsTheLaunchModel(t *testing.T) {
+	if !pinOpenCodeShowsModelList() {
+		t.Fatal("OpenCode reports no model list, so a launch writes only the model it runs")
+	}
+	catalog := []launch.LaunchModel{
+		{Name: "alpha"},
+		{Name: "beta", Capabilities: []model.Capability{model.CapabilityCompletion, model.CapabilityThinking}},
+		{Name: "gamma"},
+	}
+	o := &OpenCode{resolvedMajor: openCodeMajor2}
+	if err := o.ensureValidConfigContent("beta", launch.LaunchModels("beta", catalog, true)); err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Model    string
+		Provider map[string]struct {
+			Models map[string]struct{ Reasoning bool }
+		}
+	}
+	if err := json.Unmarshal([]byte(o.configContent), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Model != "prizmal/beta" {
+		t.Errorf("model = %q, want prizmal/beta", cfg.Model)
+	}
+	entries := cfg.Provider["prizmal"].Models
+	if len(entries) != len(catalog) {
+		t.Errorf("config lists %d models, want %d", len(entries), len(catalog))
+	}
+	for name, want := range map[string]bool{"alpha": false, "beta": true, "gamma": false} {
+		if entry, ok := entries[name]; !ok || entry.Reasoning != want {
+			t.Errorf("%s listed = %v, reasoning = %v, want listed with reasoning %v", name, ok, entry.Reasoning, want)
 		}
 	}
 }

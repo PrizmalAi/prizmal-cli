@@ -12,6 +12,8 @@
 
 The inline config declares the `prizmal` provider (`@ai-sdk/openai-compatible`), its endpoint, an `apiKey`, the model list, and `"model": "prizmal/<your-model>"`. The provider's `options.headers` carries the CLI's version as `x-prizmal-client-version` on every request, so the Switch can tell which CLI build a request came from. Without the CLI, nothing sends the header, and the Switch counts that as an unknown version. It also turns off OpenCode's built-in websearch tool, which posts to OpenCode's own hosted backends rather than the Switch.
 
+The model list contains every name `prizmal --list` prints, so `/models` can switch to any of them during a session. The launch still starts on its own model. When the list is too long for one environment variable, the launch cuts it from the end and says so.
+
 Each model also sets `limit.context` to 1,000,000, the window the Switch rules for every model, and `limit.output` to 32,000. Without `limit.context`, OpenCode assumes no window and doesn't compact a session until the provider refuses it. With it, OpenCode 2.x compacts at 850,000 tokens, the window less the 15 percent reserve it keeps, and starts the summary behind that compaction up to 60,000 tokens earlier.
 
 ## Web search
@@ -33,6 +35,8 @@ OpenCode talks chat completions to the Switch by default. `prizmal --api respons
 ## Model
 
 `prizmal opencode` takes the model from `--model`, from the default an earlier `--pick` or the picker's `ctrl+s` saved, or from the picker. `prizmal opencode run` runs one message and exits, and a launch on a pipe has no terminal, so neither opens the picker: with no model named they stop with an error that lists the names `prizmal --list` prints.
+
+An interactive launch that resumes a session continues on the model that session last used, even when `--model` names another. Switch with `/models`. `prizmal opencode run --continue` runs on the model you name.
 
 A launch also pins OpenCode's model catalog to an empty one, in `$OPENCODE_MODELS_PATH`. OpenCode's TUI reads the model from the inline config only once the prizmal provider is registered, and it submits a startup prompt as soon as its model list holds anything. OpenCode's own catalog would fill that list first, with its free models or with a provider whose key is in the environment, and the prompt would run there instead of on the Switch. With the catalog empty, the launch's own models are the only ones to pick, and the prompt waits for the Switch model.
 

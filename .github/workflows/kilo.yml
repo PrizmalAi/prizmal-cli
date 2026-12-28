@@ -9,8 +9,11 @@ name: Kilo
 # reaches stdout. No Switch key is involved. PRIZMAL_HARNESS_LAUNCH=require
 # turns a missing harness into a failure, so the job cannot pass by skipping.
 #
-# The job installs the Kilo release recorded in
-# cmd/prizmal/testdata/kilo/kilo-version.
+# terminal-baselines renders Kilo's model picker in tmux and compares it to the
+# baseline under cmd/prizmal/testdata/terminal/kilo.
+#
+# Both jobs install the Kilo release recorded in
+# cmd/prizmal/testdata/terminal/kilo/kilo-version.
 
 on:
   push:
@@ -47,10 +50,42 @@ jobs:
         with:
           node-version: 22
       - name: Install the pinned kilo
-        run: npm install -g "@kilocode/cli@$(cat cmd/prizmal/testdata/kilo/kilo-version)"
+        run: npm install -g "@kilocode/cli@$(cat cmd/prizmal/testdata/terminal/kilo/kilo-version)"
       - name: Launch kilo through prizmal
         env:
           PRIZMAL_HARNESS_LAUNCH: require
         run: |
           go test -count=1 -v -run 'TestHarnessLaunchKilo$|TestHarnessLaunchKiloWithoutAModel$' ./cmd/prizmal
           go test -count=1 -v -run '^TestHarnessLaunchKiloFromDeviceLogin$' ./cmd/prizmal
+          go test -count=1 -v -run '^TestHarnessModelListKilo$' ./cmd/prizmal
+
+  terminal-baselines:
+    # tmux has no native Windows build, and running it under WSL would test
+    # Linux again, so the screen baselines run on Linux and macOS only.
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ fromJSON(github.event_name == 'schedule' && '["macos-latest"]' || '["ubuntu-latest"]') }}
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+      - name: Install tmux
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install tmux; else sudo apt-get update -qq && sudo apt-get install -y -qq tmux; fi
+      - name: Install the pinned kilo
+        run: npm install -g "@kilocode/cli@$(cat cmd/prizmal/testdata/terminal/kilo/kilo-version)"
+      - name: Compare terminal baselines
+        env:
+          PRIZMAL_TERMINAL_BASELINES: require
+        run: go test -count=1 -v -run 'TestTerminalBaselinesKilo$' ./cmd/prizmal

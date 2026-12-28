@@ -15,6 +15,8 @@ Each model's input modalities follow the `input_modalities` list that `GET /v1/m
 
 For each model the Switch reports as reasoning, the launch adds `"reasoning": true`, so Kilo offers `--variant low`, `medium` and `high`. In a manual setup, add the key to those models yourself.
 
+The model list contains every name `prizmal --list` prints, so `/models` can switch to any of them during a session. The launch still starts on its own model. When the list is too long for one environment variable, the launch cuts it from the end and says so.
+
 Prizmal doesn't write Kilo state. The model picker's Recent list, the prompt history, your sessions and your settings stay in Kilo's own directories.
 
 ## Loopback relay
@@ -26,6 +28,8 @@ The relay is local to the process and stops when Kilo exits.
 ## Model
 
 `prizmal kilo` takes the model from `--model`, from the default an earlier `--pick` or the picker's `ctrl+s` saved, or from the picker. `prizmal kilo run` runs one message and exits, and a launch on a pipe has no terminal, so neither opens the picker: with no model named they stop with an error that lists the names `prizmal --list` prints.
+
+An interactive launch that resumes a session, with `--continue` or `--session`, continues on the model that session last used, even when `--model` names another. Switch with `/models`. `prizmal kilo run --continue` runs on the model you name.
 
 ## API mode
 
@@ -69,6 +73,8 @@ Kilo reads its config from `~/.config/kilo/kilo.json`, or from `KILO_CONFIG_CONT
   "model": "prizmal/your-model"
 }
 ```
+
+Kilo's `/models` lists only the models in this block, so add an entry for each name you want to switch to.
 
 A config file holds the key in plain text. To keep it off disk, export the whole config for one launch, and substitute your key with `$PRIZMAL_SWITCH_KEY` in the shell:
 
