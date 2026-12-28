@@ -36,7 +36,7 @@ OpenCode talks chat completions to the Switch by default. `prizmal --api respons
 
 `prizmal opencode` takes the model from `--model`, from the default an earlier `--pick` or the picker's `ctrl+s` saved, or from the picker. `prizmal opencode run` runs one message and exits, and a launch on a pipe has no terminal, so neither opens the picker: with no model named they stop with an error that lists the names `prizmal --list` prints.
 
-An interactive launch that resumes a session continues on the model that session last used, even when `--model` names another. Switch with `/models`. `prizmal opencode run --continue` runs on the model you name.
+An interactive launch that resumes a session continues on the model that session last used, even when `--model` names another. OpenCode itself does this, and OpenCode 2.x has no `--model` option for its interactive screen. Switch with `/models`. `prizmal opencode run --continue` runs on the model you name.
 
 A launch also pins OpenCode's model catalog to an empty one, in `$OPENCODE_MODELS_PATH`. OpenCode's TUI reads the model from the inline config only once the prizmal provider is registered, and it submits a startup prompt as soon as its model list holds anything. OpenCode's own catalog would fill that list first, with its free models or with a provider whose key is in the environment, and the prompt would run there instead of on the Switch. With the catalog empty, the launch's own models are the only ones to pick, and the prompt waits for the Switch model.
 

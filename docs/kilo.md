@@ -29,7 +29,7 @@ The relay is local to the process and stops when Kilo exits.
 
 `prizmal kilo` takes the model from `--model`, from the default an earlier `--pick` or the picker's `ctrl+s` saved, or from the picker. `prizmal kilo run` runs one message and exits, and a launch on a pipe has no terminal, so neither opens the picker: with no model named they stop with an error that lists the names `prizmal --list` prints.
 
-An interactive launch that resumes a session, with `--continue` or `--session`, continues on the model that session last used, even when `--model` names another. Switch with `/models`. `prizmal kilo run --continue` runs on the model you name.
+An interactive launch that resumes a session, with `--continue` or `--session`, continues on the model that session last used, even when `--model` names another. Kilo itself does this: `kilo --model prizmal/smart --continue` ignores the option too, as measured on 7.11.3. Switch with `/models`. `prizmal kilo run --continue` runs on the model you name.
 
 ## API mode
 
