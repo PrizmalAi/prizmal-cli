@@ -57,6 +57,12 @@ func (o *OpenCode) ensureMajorResolved() openCodeMajor {
 
 func (o *OpenCode) String() string { return "OpenCode" }
 
+// ShowsModelList reports that a launch hands OpenCode the whole catalog.
+// OpenCode's /models lists only the models its provider entry declares, so a
+// launch that declared its own model alone would leave nothing to switch to.
+// The launch names its model in the config, and with --model on a run.
+func (o *OpenCode) ShowsModelList() bool { return true }
+
 // openCodePackages maps an API to the AI SDK package that speaks it. The
 // Anthropic package is left out: it authenticates with x-api-key, and a device
 // login here sets only the Authorization header.
@@ -448,7 +454,9 @@ func (o *OpenCode) ensureValidConfigContent(model string, models []launch.Launch
 	if len(resolvedModels) == 0 {
 		return nil
 	}
-	content, err := buildInlineConfigFor(o.api, resolvedModels[0], resolvedModels, o.resolvedMajor)
+	content, err := launch.FitInlineConfig(resolvedModels, func(models []launch.LaunchModel) (string, error) {
+		return buildInlineConfigFor(o.api, models[0], models, o.resolvedMajor)
+	})
 	if err != nil {
 		return err
 	}
@@ -502,7 +510,10 @@ func (o *OpenCode) Edit(models []launch.LaunchModel) error {
 		return nil
 	}
 
-	content, err := buildInlineConfigFor(o.api, models[0], models, o.ensureMajorResolved())
+	major := o.ensureMajorResolved()
+	content, err := launch.FitInlineConfig(models, func(models []launch.LaunchModel) (string, error) {
+		return buildInlineConfigFor(o.api, models[0], models, major)
+	})
 	if err != nil {
 		return err
 	}

@@ -10,13 +10,13 @@
                         Search models                                    esc
 
                         Prizmal
+                        default
+                        flash
                     ┃ ▪ smart
-
-
-             ┃          connect integration ctrl+a           favorite ctrl+f
-             ┃  Ask
              ┃
-             ┃  Build · smart Prizmal
+             ┃  Ask
+             ┃          connect integration ctrl+a           favorite ctrl+f
+             ┃  Buil
              ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀
              ~/project                                 shift+tab agents  ctrl+p commands
 

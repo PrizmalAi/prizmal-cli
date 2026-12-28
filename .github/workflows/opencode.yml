@@ -93,6 +93,10 @@ jobs:
         env:
           PRIZMAL_HARNESS_LAUNCH: require
         run: go test -count=1 -v -run 'TestHarnessLaunchOpencodeSendsTheChosenEffort$' ./cmd/prizmal
+      - name: OpenCode lists every model and stays on the launch's own
+        env:
+          PRIZMAL_HARNESS_LAUNCH: require
+        run: go test -count=1 -v -run 'TestHarnessModelListOpencode$' ./cmd/prizmal
       - name: OpenCode sends only routable model names
         env:
           PRIZMAL_HARNESS_LAUNCH: require

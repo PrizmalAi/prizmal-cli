@@ -300,3 +300,48 @@ func TestInlineConfigDeclaresReasoningOnlyForReasoningModels(t *testing.T) {
 		t.Errorf("plain entry = %v, want no reasoning key", models["plain"])
 	}
 }
+
+// pinKiloShowsModelList asserts at compile time that Kilo fills its own picker.
+func pinKiloShowsModelList() bool {
+	var shower launch.ModelListShower = &Kilo{}
+	return shower.ShowsModelList()
+}
+
+// TestInlineConfigListsTheCatalogWithItsOwnCapabilities pins that a Kilo launch
+// registers every model of the tenant, that each entry carries its own inputs
+// and reasoning flag rather than the launch model's, and that the launch's
+// model is the one selected.
+func TestInlineConfigListsTheCatalogWithItsOwnCapabilities(t *testing.T) {
+	if !pinKiloShowsModelList() {
+		t.Fatal("Kilo reports no model list, so a launch writes only the model it runs")
+	}
+	catalog := []launch.LaunchModel{
+		{Name: "alpha", Capabilities: []model.Capability{model.CapabilityCompletion}},
+		{Name: "beta", Capabilities: []model.Capability{model.CapabilityCompletion, model.CapabilityVision, model.CapabilityThinking}},
+		{Name: "gamma"},
+	}
+	config := inlineConfig(t, "beta", launch.LaunchModels("beta", catalog, true))
+	if config["model"] != "prizmal/beta" {
+		t.Fatalf("model = %v, want prizmal/beta", config["model"])
+	}
+	models := config["provider"].(map[string]any)["prizmal"].(map[string]any)["models"].(map[string]any)
+	if len(models) != len(catalog) {
+		t.Fatalf("config lists %d models, want %d", len(models), len(catalog))
+	}
+	for name, want := range map[string]struct {
+		input     string
+		reasoning bool
+	}{
+		"alpha": {"text", false},
+		"beta":  {"text,image", true},
+		"gamma": {"text,image", false},
+	} {
+		entry := models[name].(map[string]any)
+		if got := strings.Join(toStrings(entry["modalities"].(map[string]any)["input"]), ","); got != want.input {
+			t.Errorf("%s inputs = %s, want %s", name, got, want.input)
+		}
+		if got := entry["reasoning"] == true; got != want.reasoning {
+			t.Errorf("%s reasoning = %v, want %v", name, got, want.reasoning)
+		}
+	}
+}
